@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
 import { hasApiKey } from "@/lib/ai/client";
 import { AskPanel } from "./ui";
+// DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
+export const dynamic = "force-dynamic";
 
 export default async function AskPage() {
   const [gold, official, recent] = await Promise.all([

@@ -4,19 +4,19 @@ import path from "node:path";
 /** R1-5: 고객사명·담당자명("○○님")·이메일·전화는 자동 마스킹 후보. 금액·시트 수는 건드리지 않는다. */
 export type MaskHint = { type: "entity" | "person" | "email" | "phone"; value: string };
 
-let cache: { mtime: number; names: string[] } | null = null;
+let cache: { path: string; mtime: number; names: string[] } | null = null;
 
 export function loadEntities(): string[] {
-  const p = path.resolve(process.cwd(), process.env.MASK_ENTITIES_FILE ?? "./data/mask/entities.txt");
+  const p = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.MASK_ENTITIES_FILE ?? "./data/mask/entities.txt");
   if (!fs.existsSync(p)) return [];
   const mtime = fs.statSync(p).mtimeMs;
-  if (cache && cache.mtime === mtime) return cache.names;
+  if (cache && cache.path === p && cache.mtime === mtime) return cache.names;
   const names = fs
     .readFileSync(p, "utf8")
     .split(/\r?\n/)
     .map((s) => s.trim())
     .filter((s) => s.length >= 2 && !s.startsWith("#"));
-  cache = { mtime, names };
+  cache = { path: p, mtime, names };
   return names;
 }
 

@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { humanizeAiError } from "@/lib/ai/errors";
-import { approveCandidate, bulkApprove, decomposeAsset, importQa76, mergeCandidate, registerAndParse, rejectCandidate, uploadsDir } from "@/lib/ingest/pipeline";
+import { decomposeAsset, importQa76, registerAndParse, uploadsDir } from "@/lib/ingest/ingest";
+import { approveCandidate, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
+import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
+import { ask, type AskResult } from "@/lib/ask/ask";
+import { importOfficialIndex } from "@/lib/ask/official";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
 
@@ -105,9 +109,6 @@ export async function mergeAction(id: string, contentId: string): Promise<Action
 }
 
 // ───────── F1 문의창구 ─────────
-import { ask, type AskResult } from "@/lib/ask/ask";
-import { importOfficialIndex } from "@/lib/ask/official";
-import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/ingest/pipeline";
 
 export type AskState = { result?: AskResult; error?: string } | null;
 

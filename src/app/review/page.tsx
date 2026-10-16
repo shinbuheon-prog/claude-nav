@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { similarContents } from "@/lib/ingest/pipeline";
+import { similarContents } from "@/lib/review/approval";
 import { applyMask, type MaskHint } from "@/lib/masking";
 import { ReviewCard } from "./ui";
 

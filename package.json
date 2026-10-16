@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:db": "node scripts/dev/run-db-tests.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

@@ -1,0 +1,3 @@
+# 테스트 전용 가짜 고객사명. 실제 고객사명은 data/mask/entities.txt(gitignore)에만 둔다.
+가나다상사
+라마바테크

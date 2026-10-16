@@ -3,6 +3,8 @@ import { hasApiKey } from "@/lib/ai/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IngestForms, AssetRowActions } from "./ui";
+// DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
+export const dynamic = "force-dynamic";
 
 
 export default async function AssetsPage() {

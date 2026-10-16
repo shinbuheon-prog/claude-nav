@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/db";
 import { ResolveCard } from "./ui";
+// DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
+export const dynamic = "force-dynamic";
 
 export default async function UnresolvedPage() {
   const items = await prisma.inquiry.findMany({ where: { status: "needs_review" }, orderBy: { createdAt: "desc" }, take: 50 });
