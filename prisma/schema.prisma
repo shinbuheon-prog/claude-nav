@@ -9,7 +9,7 @@ generator client {
 datasource db {
   provider   = "postgresql"
   url        = env("DATABASE_URL")
-  extensions = [vector]
+  extensions = [vector, pg_trgm]
 }
 
 enum Role {
@@ -119,7 +119,11 @@ model Content {
   validFrom       DateTime?     @map("valid_from") // 시효 정보(단가·한도·모델)가 있을 때
   supersededBy    String?       @map("superseded_by") @db.Uuid
   tags            String[]
+  category        String?       // 76문항 8장: 계약구조|지원|기능|보안|이관|시트|과금|청구 (R2-10)
+  sourceRefs      Json?         @map("source_refs") // [{assetId, pageNo, filename}] — 출처 필수 (Domain Rule)
   authorId        String?       @map("author_id") @db.Uuid
+  publishedBy     String?       @map("published_by") // v0: 'cm_operator'
+  publishedAt     DateTime?     @map("published_at")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
 
@@ -149,9 +153,12 @@ model Asset {
   tenantId   String?  @map("tenant_id") @db.Uuid
   s3Key      String   @map("s3_key")
   filename   String
-  kind       String   // pdf | pptx | docx | csv
+  kind       String   // pdf | pptx | docx | md | txt | csv
   pageCount  Int?     @map("page_count")
-  uploadedBy String   @map("uploaded_by") @db.Uuid
+  docDate    DateTime? @map("doc_date") @db.Date // 파일명 _YYYY.MM.DD → valid_from 기본값 (R2-16)
+  status     String   @default("uploaded") // uploaded | parsed | decomposed | failed
+  error      String?
+  uploadedBy String?  @map("uploaded_by") // v0: 'cm_operator' (uuid 아님)
   createdAt  DateTime @default(now()) @map("created_at")
 
   tenant     Tenant?       @relation(fields: [tenantId], references: [id])
@@ -180,11 +187,17 @@ model QaCandidate {
   pageNo           Int             @map("page_no")
   question         String
   answer           String
+  category         String?
+  confidence       Float?
   needsValidityTag Boolean         @default(false) @map("needs_validity_tag")
-  maskHints        Json?           @map("mask_hints") // 고객사명·담당자명·금액 후보
+  validityHints    Json?           @map("validity_hints") // 감지된 단가·한도·모델명 문자열
+  maskHints        Json?           @map("mask_hints") // 고객사명·담당자명·이메일·전화 후보 (R1-5)
   status           CandidateStatus @default(pending)
+  mergedIntoId     String?         @map("merged_into_id") @db.Uuid // R2-14 병합 시 대상 content
+  contentId        String?         @map("content_id") @db.Uuid // 승인 시 생성된 content
   reviewerId       String?         @map("reviewer_id") @db.Uuid
   reviewedAt       DateTime?       @map("reviewed_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
 
   asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
 

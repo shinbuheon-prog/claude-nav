@@ -64,6 +64,33 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 - CM 운영자가 PDF/DOCX/PPTX 업로드 → AI가 페이지·문단을 Q&A 단위로 분해, 출처 페이지 번호 유지 → 운영자 검수(수정·폐기·시효 태깅) → 공용 FAQ/콘텐츠로 승격.
 - 고객사명·담당자명·**이메일 주소**는 자동 마스킹 후 검수자가 확인한다 (회신 txt 26건에 고객 이메일이 그대로 있음 — 2026-10-16 조사).
 - 1차 시드 순서: 고객 QA 76문항 매핑(감사 로그 27종 → 35종 갱신 후) → 마스터 FAQ → 답변서 16건 → 회신 26건. `03/외부_교육덱_미검증`은 출처 불명이라 들이지 않는다.
+
+**v0 결정 (grill-spec 라운드 1, 2026-10-16 확정)**
+| # | 결정 | 선택 | 이유 |
+|---|---|---|---|
+| R1-1 | 실행 환경 | 로컬 Docker `pgvector/pgvector:pg16` + Next.js dev | AWS 자격증명 없음, 1인 PoC |
+| R1-2 | AI 호출 경로 | Anthropic API 직접. 키는 사용자가 `.env.local`에 직접 입력 | AWS CLI·자격증명 없음. Bedrock은 v1 |
+| R1-3 | 입력 형식 | PDF·PPTX·DOCX·MD·TXT 전부. 파싱은 `scripts/ingest/`의 Python(pymupdf·python-pptx·python-docx)을 Node가 호출 | 검증된 파서 재사용, v1에 Lambda로 이전 |
+| R1-4 | 분해 단위 | 페이지(슬라이드) 단위 Q&A 1~3개 + 파일·페이지 출처. 이미 Q&A인 자산(76문항·FAQ 덱)은 "직접 들여오기" 경로 | 출처 추적 단위가 페이지 |
+| R1-5 | 자동 마스킹 | 고객사명 26·담당자명("○○님")·이메일·전화. 금액·시트 수는 시효 태그 후보로만 | 숫자는 검수자 판단 |
+| R1-6 | 검수 화면 | 로그인 없는 로컬 단일 사용자(세션 역할 cm_operator 고정). 큐 + 승인/반려/수정 + 시효·마스킹 확인 체크. DB 트리거는 v0부터 | P2 |
+| R1-7 | 골든 세트 | 76문항 즉답 39 + FAQ 덱 15 = 54문항 | 신규 작성 생략 |
+| R1-8 | v0 판정 | ① 골든 세트 자동 평가(출처 누락 0·오답 <10%) 통과 → ② 영업 2명 3일 | 게이트 먼저 |
+| R1-9 | 저장소 | 단일 저장소: `scripts/ingest/`(Python) + `src/` + `prisma/` | 1인 개발 |
+
+**v0 결정 (grill-spec 라운드 2, 2026-10-16 확정) — 프런티어 소진, 구현 착수**
+| # | 결정 | 선택 | 이유 |
+|---|---|---|---|
+| R2-10 | 분해 출력 스키마 | `{question, answer, source_page, category, needs_validity_tag, mask_hints[], confidence}`. 카테고리는 76문항 매핑의 8장(계약 구조·지원·기능·보안·이관·시트·과금·청구) | 새 분류 체계 금지 |
+| R2-11 | 검색 방식 | v0는 임베딩 없음. Postgres 전문검색 + pg_trgm 후보 20건 → Claude 리랭크. `embedding` 열은 v1 Bedrock 때 채움 | 로컬 임베딩 라이브러리 없음, Python 3.14 torch 호환 미확인, 키 불필요 |
+| R2-12 | 모델·상한 | 분해·마스킹·시효 감지 `claude-haiku-5-5`, 답변·리랭크 `claude-sonnet-5-5`. 파일당 입력 20만 토큰, 일 $5 상한. 모델 ID는 `.env.local` | 비용 통제 |
+| R2-13 | 승격 단위 | 건별 기본 + 파일 단위 일괄(시효·마스킹 플래그 건 자동 제외) | P2 |
+| R2-14 | 중복 처리 | trigram 유사도 상위 3건을 "비슷한 기존 Q&A"로 표시, 검수자가 병합·유지·폐기 선택. 자동 병합 없음 | 사람 판단 |
+| R2-15 | 76문항 직접 들여오기 | 즉답 39 → review, 37 → draft. Q26 감사 로그 27→35종 정정, valid_from 2026-09-21 | 시효 정정 |
+| R2-16 | 시효 기본값 | 파일명 날짜(`_YYYY.MM.DD`) → valid_from, 없으면 수정일. 단가·한도·모델명 감지 시 `needs_validity_tag` | |
+| R2-17 | 화면 구현 | shadcn/ui + Tailwind, 서버 컴포넌트 + Server Actions, 별도 API 서버 없음 | 속도 |
+| R2-18 | Python 실행 | `child_process` → `python scripts/ingest/parse.py <file> --out <json>`. Python은 DB를 안 건드리고 JSON만 출력, DB 쓰기는 Prisma에서만 | 격리 규칙 한 곳 |
+| R2-19 | Docker | Claude가 Docker Desktop 기동, `pgvector/pgvector:pg16` → `claude-nav-db`. 삭제·초기화 금지 | |
 - 원본 위치: `10_Claude영업/01_고객사/`, `00_마스터자료/`. 앱은 사본을 들여오고 원본은 건드리지 않는다.
 
 ### F7. 자동화 카탈로그 · 구축 의뢰 (V2, 2026-10-16 GOALS 역산으로 추가)

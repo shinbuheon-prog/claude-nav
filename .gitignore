@@ -50,3 +50,7 @@ docs/deck/_render/
 
 # .env.example은 커밋한다 (2026-10-16)
 !.env.example
+
+# 마스킹 사전·임시 파싱 결과 (2026-10-16)
+data/mask/
+data/tmp/

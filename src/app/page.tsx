@@ -1,69 +1,69 @@
-import Image from "next/image";
+import Link from "next/link";
+import { prisma } from "@/lib/db";
+import { budgetStatus, hasApiKey, MODELS } from "@/lib/ai/client";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 
-export default function Home() {
+
+export default async function Home() {
+  const [assets, pending, accepted, rejected, published] = await Promise.all([
+    prisma.asset.count(),
+    prisma.qaCandidate.count({ where: { status: "pending" } }),
+    prisma.qaCandidate.count({ where: { status: "accepted" } }),
+    prisma.qaCandidate.count({ where: { status: "rejected" } }),
+    prisma.content.count({ where: { status: "published" } }),
+  ]);
+  const b = budgetStatus();
+  const tiles = [
+    ["자산 파일", assets, "/assets"],
+    ["검수 대기", pending, "/review"],
+    ["승인", accepted, "/contents"],
+    ["반려", rejected, "/review"],
+    ["공용 FAQ (Gold)", published, "/contents"],
+  ] as const;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold">F6 자산화 파이프라인 — v0</h1>
+        <p className="text-sm text-muted-foreground">원본(Bronze) → AI 분해·마스킹 후보(Silver) → 사람 승인(Gold). 승인은 사람만, 출처 없는 Gold는 없다.</p>
+      </div>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+        {tiles.map(([label, n, href]) => (
+          <Link key={label} href={href}>
+            <Card className="hover:bg-muted/40">
+              <CardHeader className="pb-1">
+                <CardTitle className="text-xs font-normal text-muted-foreground">{label}</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-semibold tabular-nums">{n}</div>
+              </CardContent>
+            </Card>
+          </Link>
+        ))}
+      </div>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-sm">AI 호출 상태 (R1-2 · R2-12)</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-1 text-sm">
+          <div>
+            API 키:{" "}
+            {hasApiKey() ? (
+              <Badge>설정됨</Badge>
+            ) : (
+              <Badge variant="destructive">없음 — .env.local의 ANTHROPIC_API_KEY를 직접 입력하세요. 파싱·76문항 들여오기·검수는 키 없이 동작합니다.</Badge>
+            )}
+          </div>
+          <div>
+            모델: 분해 <code>{MODELS.bulk}</code> · 답변 <code>{MODELS.answer}</code>
+          </div>
+          <div>
+            오늘 사용: ${b.usd.toFixed(4)} / 상한 ${b.limitUsd} · 호출 {b.calls}회 · 토큰 {b.tokensIn}/{b.tokensOut}{" "}
+            <span className="text-muted-foreground">(단가 라벨: 답변 실측 · 분해 {b.priceLabel})</span>
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
