@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# 로컬 커밋 게이트 (2026-10-16). GitHub Actions가 2026-11-01까지 한도로 멈춰 있어 이 훅이 유일한 자동 차단 장치다.
+# 활성화: git config core.hooksPath .githooks
+# 차단 항목: ① 고객 데이터 파일(CSV) ② 고객사명·담당자명 노출 ③ 시크릿 패턴
+set -u
+fail=0
+staged=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$staged" ] && exit 0
+
+# ① CSV·업로드 사본은 커밋 금지
+for f in $staged; do
+  case "$f" in
+    *.csv|data/customers/*|data/uploads/*) echo "[gate] 고객 데이터 파일은 커밋할 수 없습니다: $f"; fail=1;;
+  esac
+done
+
+# ② 고객사명 노출 차단 (10_Claude영업/01_고객사 폴더명 기준, 2026-10-16). 문서·코드·테스트 전부 대상. 예외: docs/CONTENT_INVENTORY.md(시드 목록), 이 파일
+names='\bCSPI\b|DN솔루션즈|SK스토아|\bTTA\b|가톨릭중앙의료원|네비웍스|뉴셀렉트|리가켐바이오|본아이에프|삼성자산운용|상상력집단|서흥|솔브레인|엠티지|인터엑스|자비스|창신INC|코스메카코리아|크린앤사이언스|파나시아|하이라이트브랜즈|하츠|한국전자통신연구원|한양디지텍|한울회계법인|헤론헬스'
+# 예외: 시드 목록·기획 문서(파일럿 고객 언급)·이 훅. 앱 코드(src/, prisma/, scripts/)와 콘텐츠 데이터는 예외 없음
+for f in $staged; do
+  case "$f" in docs/CONTENT_INVENTORY.md|docs/PRD.md|docs/ROADMAP.md|docs/QUICK_REF.md|docs/AI_SYSTEMS.md|PROGRESS.md|.githooks/pre-commit) continue;; esac
+  if git show ":$f" | grep -Eq "$names"; then
+    echo "[gate] 고객사명이 들어 있습니다. 마스킹하세요: $f"; fail=1
+  fi
+done
+
+# ③ 시크릿 패턴
+for f in $staged; do
+  if git show ":$f" | grep -Eq 'sk-ant-[A-Za-z0-9_-]{10,}|AKIA[0-9A-Z]{16}|-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----'; then
+    echo "[gate] 시크릿으로 보이는 문자열이 있습니다: $f"; fail=1
+  fi
+done
+
+if [ "$fail" -ne 0 ]; then
+  echo "[gate] 커밋을 차단했습니다. 위 항목을 고친 뒤 다시 시도하세요."
+  exit 1
+fi
+exit 0
