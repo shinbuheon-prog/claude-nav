@@ -43,8 +43,9 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
     await prisma.asset.deleteMany({ where: { id: { in: ids } } }); // 페이지·후보는 cascade
   }
 
+  // confidence 0.9: 일괄 승인 분류는 신뢰도 하한(0.8)을 요구한다. 단건 승인 테스트에는 영향이 없다.
   const cand = (aid: string, over: Record<string, unknown> = {}) =>
-    prisma.qaCandidate.create({ data: { assetId: aid, pageNo: 1, question: baseEdits.question, answer: baseEdits.answer, category: "보안", ...over } });
+    prisma.qaCandidate.create({ data: { assetId: aid, pageNo: 1, question: baseEdits.question, answer: baseEdits.answer, category: "보안", confidence: 0.9, ...over } });
   const publishedFrom = (aid: string) => prisma.content.count({ where: { sourceAssetId: aid } });
 
   beforeAll(async () => {
@@ -103,10 +104,15 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
     await cand(bulkAssetId, { question: `${PLACEHOLDER_QUESTION} Q9` });
     // 저장된 힌트는 비었지만 본문에 고객사명이 있는 건: 선별은 통과하나 마지막 게이트에서 걸려 건너뛴다
     await cand(bulkAssetId, { question: "가나다상사는 어떤 플랜을 쓰나요?" });
+    // 원본이 즉답으로 확정하지 않은 건, 검수 메모가 있는 건, 확정되지 않은 문구가 있는 건, 신뢰도가 낮은 건
+    await cand(bulkAssetId, { question: "내부 확인 항목인가요?", meta: { verdict: "🏢" } });
+    await cand(bulkAssetId, { question: "병합 권장 항목인가요?", meta: { verdict: "✅", reviewNote: "Q22와 중복 — 병합 권장" } });
+    await cand(bulkAssetId, { question: "확정되지 않은 항목인가요?", answer: "증액 승인 흐름은 조건 확인 중입니다." });
+    await cand(bulkAssetId, { question: "신뢰도가 낮은 항목인가요?", confidence: 0.3 });
     const r = await bulkApprove(bulkAssetId);
     expect(r.ok).toBe(2);
-    expect(r.skipped).toBe(4);
-    expect(r.flaggedExcluded).toBe(4);
+    expect(r.skipped).toBe(8);
+    expect(r.flaggedExcluded).toBe(8);
     expect(await publishedFrom(bulkAssetId)).toBe(2);
   });
 

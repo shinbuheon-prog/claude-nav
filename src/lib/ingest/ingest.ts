@@ -6,6 +6,7 @@ import { parseFile, importQaMarkdown, SUPPORTED } from "./parse";
 import { decomposePages } from "../ai/decompose";
 import { findMaskHints } from "../masking";
 import { findValidityHints } from "../validity";
+import { stripInternalRefs } from "../internalRefs";
 
 /** Bronze → Silver: 파일 등록, 페이지 파싱, AI 분해, 직접 들여오기. 승인은 review 모듈의 몫이다. */
 
@@ -100,19 +101,26 @@ export async function importQa76(absPath: string) {
   });
   await prisma.qaCandidate.createMany({
     data: doc.items.map((i) => {
-      const full = `${i.question}\n${i.answer}`;
+      // Silver 정제: 내부 작업 문서 표기(덱 05장, 운영 p10 …)를 걷어내고, 원문과 제거한 토큰은 meta에 남긴다 (2026-10-17)
+      const rawAnswer = i.answer + (i.notes.length ? `\n\n(${i.notes.join("; ")})` : "");
+      const cleaned = stripInternalRefs(rawAnswer);
+      const full = `${i.question}\n${cleaned.text}`;
       const validity = findValidityHints(full);
       return {
         assetId: asset.id,
         pageNo: i.chapter,
         question: i.question,
-        answer: i.answer + (i.notes.length ? `\n\n(${i.notes.join("; ")})` : ""),
+        answer: cleaned.text,
         category: i.category,
         confidence: i.status === "review" ? 0.9 : 0.3,
         needsValidityTag: validity.length > 0,
         validityHints: validity,
         maskHints: findMaskHints(full),
-        meta: { qNums: i.q_nums, chapter: i.chapter, verdict: i.verdict, originalLabel: i.question, draftBy: null },
+        meta: {
+          qNums: i.q_nums, chapter: i.chapter, verdict: i.verdict, originalLabel: i.question, draftBy: null,
+          rawAnswer: cleaned.removed.length ? rawAnswer : undefined,
+          internalRefsRemoved: cleaned.removed.length ? cleaned.removed : undefined,
+        },
       };
     }),
   });

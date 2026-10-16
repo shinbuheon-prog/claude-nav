@@ -13,7 +13,14 @@ const CATEGORIES = ["계약구조", "지원", "기능", "보안", "이관", "시
 type Candidate = {
   id: string; question: string; answer: string; maskedAnswer: string; category: string; confidence: number;
   needsValidityTag: boolean; validityHints: string[]; maskHints: { type: string; value: string }[]; source: string; docDate: string;
-  meta: { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null } | null;
+  batch: "bulk" | "check" | "hold";
+  meta: { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null; internalRefsRemoved?: string[] } | null;
+};
+
+const BATCH_BADGE: Record<Candidate["batch"], { label: string; variant: "default" | "secondary" | "destructive" }> = {
+  bulk: { label: "일괄 승인 대상", variant: "default" },
+  check: { label: "개별 확인", variant: "secondary" },
+  hold: { label: "보류·반려 권장", variant: "destructive" },
 };
 
 export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; similar: { id: string; title: string; sim: number }[] }) {
@@ -34,6 +41,7 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
         {c.docDate && <span className="text-muted-foreground">문서 날짜 {c.docDate}</span>}
         {c.meta?.qNums?.length ? <Badge variant="outline">원 문항 Q{c.meta.qNums.join(",")}{c.meta.verdict ? ` ${c.meta.verdict}` : ""}</Badge> : null}
         {c.meta?.draftBy && <Badge>질문 AI 초안 — 검수 필요</Badge>}
+        <Badge variant={BATCH_BADGE[c.batch].variant}>{BATCH_BADGE[c.batch].label}</Badge>
       </CardHeader>
       <CardContent>
         <form action={act} className="grid gap-3 md:grid-cols-[1fr_280px]">
@@ -48,6 +56,7 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
             <Textarea name="answer" key={useMasked ? "m" : "o"} defaultValue={useMasked ? c.maskedAnswer : c.answer} rows={7} />
             {c.maskHints.length > 0 && <p className="text-xs text-muted-foreground">마스킹 후보: {c.maskHints.map((h) => `${h.value}(${h.type})`).join(", ")}</p>}
             {c.validityHints.length > 0 && <p className="text-xs text-muted-foreground">시효 감지: {c.validityHints.join(" · ")}</p>}
+            {c.meta?.internalRefsRemoved?.length ? <p className="text-xs text-muted-foreground">내부 문서 표기 정제됨: {c.meta.internalRefsRemoved.join(" · ")} (원문은 보존)</p> : null}
           </div>
           <div className="space-y-2 text-sm">
             <label className="block text-xs text-muted-foreground">카테고리</label>

@@ -1,12 +1,13 @@
 import { findMaskHints } from "../masking";
+import { hasPlaceholder } from "./classify";
 
 /**
  * 승인 게이트 (P2·P4: 문서가 아니라 장치로 막는다). DB를 읽지 않는 순수 함수라 테스트하기 쉽다.
  * 게이트를 통과하지 못하면 사람이 읽을 사유 문자열을, 통과하면 null을 돌려준다.
+ * 검수 묶음 분류는 classify.ts에 있고, 사용처가 한 곳에서 가져올 수 있도록 여기서 다시 내보낸다.
  */
-
-/** 76문항 임포트가 원문에 없는 질문 자리에 넣는 표식. 이 문구가 남아 있으면 승인할 수 없다. */
-export const PLACEHOLDER_QUESTION = "[질문 복원 필요]";
+export { PLACEHOLDER_QUESTION, hasPlaceholder, classifyCandidate, isBulkEligible, bulkMinConfidence } from "./classify";
+export type { Batch, Classifiable } from "./classify";
 
 export type GateCandidate = { status: string; needsValidityTag: boolean };
 export type GateEdits = {
@@ -16,10 +17,6 @@ export type GateEdits = {
   maskConfirmed: boolean;
   validityConfirmed: boolean;
 };
-
-export function hasPlaceholder(question: string): boolean {
-  return question.includes(PLACEHOLDER_QUESTION);
-}
 
 /** YYYY-MM-DD 형식이면서 실제로 존재하는 날짜인지. */
 export function isValidIsoDate(s: string): boolean {
@@ -40,16 +37,4 @@ export function checkApprovalGates(c: GateCandidate, e: GateEdits): string | nul
   const remaining = findMaskHints(`${e.question}\n${e.answer}`);
   if (remaining.length) return `마스킹 후보가 남아 있습니다: ${remaining.map((h) => h.value).join(", ")}`;
   return null;
-}
-
-/**
- * R2-13: 파일 단위 일괄 승인 대상. 시효 플래그, 마스킹 후보, 미복원 질문이 하나라도 있으면 제외한다.
- * 일괄 승인은 확인 체크를 자동으로 켜므로, 이 조건이 사람 확인을 대신하는 유일한 안전장치다.
- */
-export function isBulkEligible(c: { status: string; needsValidityTag: boolean; question: string; maskHints: unknown }): boolean {
-  if (c.status !== "pending") return false;
-  if (c.needsValidityTag) return false;
-  if (hasPlaceholder(c.question)) return false;
-  const hints = Array.isArray(c.maskHints) ? c.maskHints : [];
-  return hints.length === 0;
 }

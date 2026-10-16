@@ -1,6 +1,6 @@
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { checkApprovalGates, hasPlaceholder, isBulkEligible, isValidIsoDate, PLACEHOLDER_QUESTION, type GateCandidate, type GateEdits } from "../src/lib/review/gates";
+import { checkApprovalGates, classifyCandidate, hasPlaceholder, isBulkEligible, isValidIsoDate, PLACEHOLDER_QUESTION, type Classifiable, type GateCandidate, type GateEdits } from "../src/lib/review/gates";
 
 // 승인 게이트 단위 테스트. DB 없이 돈다. 마스킹 사전은 가짜 고객사명 픽스처를 쓴다.
 beforeAll(() => {
@@ -103,16 +103,53 @@ describe("승인 게이트: 상태와 검사 순서", () => {
   });
 });
 
-describe("일괄 승인 대상 (R2-13)", () => {
-  const clean = { status: "pending", needsValidityTag: false, question: "플랜은 어떻게 다른가요?", maskHints: [] as unknown };
-  it("플래그가 없는 대기 후보만 포함한다", () => {
+describe("검수 묶음 분류와 일괄 승인 대상 (R2-13)", () => {
+  const clean: Classifiable = {
+    status: "pending",
+    needsValidityTag: false,
+    question: "플랜은 어떻게 다른가요?",
+    answer: "활용 기능은 거의 동일하고, 차이는 통제 기능입니다.",
+    maskHints: [],
+    confidence: 0.9,
+    meta: { verdict: "✅", qNums: [18] },
+  };
+  it("확정된 즉답이고 플래그가 없으면 일괄 승인 대상이다", () => {
+    expect(classifyCandidate(clean)).toBe("bulk");
     expect(isBulkEligible(clean)).toBe(true);
-    expect(isBulkEligible({ ...clean, maskHints: null })).toBe(true);
+    expect(isBulkEligible({ ...clean, maskHints: null, meta: null })).toBe(true); // AI 분해 후보는 meta가 없을 수 있다
   });
-  it("시효 플래그, 마스킹 후보, 미복원 질문, 처리 완료 건은 제외한다", () => {
-    expect(isBulkEligible({ ...clean, needsValidityTag: true })).toBe(false);
-    expect(isBulkEligible({ ...clean, maskHints: [{ type: "email", value: "a@b.co" }] })).toBe(false);
-    expect(isBulkEligible({ ...clean, question: `${PLACEHOLDER_QUESTION} Q5` })).toBe(false);
+  it("시효 플래그, 마스킹 후보, 미복원 질문은 개별 확인으로 보낸다", () => {
+    expect(classifyCandidate({ ...clean, needsValidityTag: true })).toBe("check");
+    expect(classifyCandidate({ ...clean, maskHints: [{ type: "email", value: "a@b.co" }] })).toBe("check");
+    expect(classifyCandidate({ ...clean, question: `${PLACEHOLDER_QUESTION} Q5` })).toBe("check");
+  });
+  it("확정되지 않은 문구가 답에 있으면 개별 확인으로 보낸다", () => {
+    for (const a of ["증액 승인 흐름은 조건 확인 중입니다.", "수치는 내부 확인 후 회신", "아직 미확정입니다.", "확인 필요"]) {
+      expect(classifyCandidate({ ...clean, answer: a })).toBe("check");
+    }
+  });
+  it("신뢰도가 낮거나 없으면 개별 확인으로 보낸다", () => {
+    expect(classifyCandidate({ ...clean, confidence: 0.79 })).toBe("check");
+    expect(classifyCandidate({ ...clean, confidence: null })).toBe("check");
+    expect(classifyCandidate({ ...clean, confidence: 0.8 })).toBe("bulk");
+  });
+  it("검수 메모가 있으면 일괄 승인에서 제외한다", () => {
+    expect(classifyCandidate({ ...clean, meta: { verdict: "✅", reviewNote: "시효: 단가 포함" } })).toBe("check");
+  });
+  it("원본 판정이 즉답(✅)이 아니면 보류한다", () => {
+    for (const v of ["🏢", "⏳", "📐"]) {
+      expect(classifyCandidate({ ...clean, meta: { verdict: v } })).toBe("hold");
+    }
+  });
+  it("메모가 반려·병합·재작성·내부 확인을 가리키면 보류한다", () => {
+    for (const n of ["내부 산술 · 반려 권장", "Q22와 중복 — 병합 권장", "고객용 문장으로 재작성 필요", "화법 메모 — 다듬은 뒤 승인", "🏢 내부 확인 항목"]) {
+      expect(classifyCandidate({ ...clean, meta: { verdict: "✅", reviewNote: n } })).toBe("hold");
+    }
+  });
+  it("보류 판정은 다른 조건보다 먼저 적용된다", () => {
+    expect(classifyCandidate({ ...clean, needsValidityTag: true, meta: { verdict: "🏢" } })).toBe("hold");
+  });
+  it("처리가 끝난 후보는 일괄 승인 대상이 아니다", () => {
     expect(isBulkEligible({ ...clean, status: "accepted" })).toBe(false);
   });
 });

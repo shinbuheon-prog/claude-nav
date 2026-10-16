@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { hasApiKey } from "@/lib/ai/client";
+import { isBulkEligible } from "@/lib/review/gates";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IngestForms, AssetRowActions } from "./ui";
@@ -12,9 +13,17 @@ export default async function AssetsPage() {
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { candidates: true, pages: true } } },
   });
-  const pendingByAsset = Object.fromEntries(
-    (await prisma.qaCandidate.groupBy({ by: ["assetId"], where: { status: "pending" }, _count: { _all: true } })).map((g) => [g.assetId, g._count._all]),
-  );
+  // 파일별 대기 건수와 일괄 승인 대상 건수. 대상 판정은 승인 버튼이 쓰는 것과 같은 함수다.
+  const pending = await prisma.qaCandidate.findMany({
+    where: { status: "pending" },
+    select: { assetId: true, status: true, needsValidityTag: true, question: true, answer: true, maskHints: true, confidence: true, meta: true },
+  });
+  const pendingByAsset: Record<string, number> = {};
+  const bulkByAsset: Record<string, number> = {};
+  for (const c of pending) {
+    pendingByAsset[c.assetId] = (pendingByAsset[c.assetId] ?? 0) + 1;
+    if (isBulkEligible(c)) bulkByAsset[c.assetId] = (bulkByAsset[c.assetId] ?? 0) + 1;
+  }
 
   return (
     <div className="space-y-6">
@@ -39,7 +48,7 @@ export default async function AssetsPage() {
                   <td className="tabular-nums">{a._count.pages}</td>
                   <td><Badge variant={a.status === "failed" ? "destructive" : a.status === "decomposed" ? "default" : "secondary"}>{a.status}</Badge></td>
                   <td className="tabular-nums">{a._count.candidates} ({pendingByAsset[a.id] ?? 0})</td>
-                  <td><AssetRowActions assetId={a.id} status={a.status} pending={pendingByAsset[a.id] ?? 0} aiReady={hasApiKey()} /></td>
+                  <td><AssetRowActions assetId={a.id} status={a.status} pending={pendingByAsset[a.id] ?? 0} bulk={bulkByAsset[a.id] ?? 0} aiReady={hasApiKey()} /></td>
                 </tr>
               ))}
               {assets.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-muted-foreground">아직 없습니다. 위에서 76문항 매핑부터 들여오세요.</td></tr>}

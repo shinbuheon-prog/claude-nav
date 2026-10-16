@@ -59,7 +59,7 @@ export function IngestForms() {
   );
 }
 
-export function AssetRowActions({ assetId, status, pending, aiReady }: { assetId: string; status: string; pending: number; aiReady: boolean }) {
+export function AssetRowActions({ assetId, status, pending, bulk, aiReady }: { assetId: string; status: string; pending: number; bulk: number; aiReady: boolean }) {
   const [msg, setMsg] = useState<ActionResult | null>(null);
   const [busy, start] = useTransition();
   return (
@@ -70,12 +70,17 @@ export function AssetRowActions({ assetId, status, pending, aiReady }: { assetId
             {busy ? "분해 중…" : "AI 분해"}
           </Button>
         )}
-        {pending > 0 && (
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => start(async () => setMsg(await bulkApproveAction(assetId)))}>
-            플래그 없는 건 일괄 승인
+        {bulk > 0 && (
+          <Button size="sm" variant="secondary" disabled={busy} title="확정된 즉답이고 시효·마스킹 플래그, 검수 메모, 미확정 문구가 없는 건만 올립니다" onClick={() => start(async () => setMsg(await bulkApproveAction(assetId)))}>
+            {busy ? "승인 중…" : `일괄 승인 (${bulk}건)`}
           </Button>
         )}
       </div>
+      {pending > 0 && (
+        <a className="text-xs underline text-muted-foreground" href={`/review?asset=${assetId}${bulk > 0 && pending > bulk ? "&batch=check" : ""}`}>
+          {pending > bulk ? `나머지 ${pending - bulk}건은 검수 큐에서 개별 확인` : "검수 큐에서 보기"}
+        </a>
+      )}
       <Msg r={msg} />
     </div>
   );
