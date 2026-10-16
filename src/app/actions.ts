@@ -3,17 +3,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
+import { humanizeAiError } from "@/lib/ai/errors";
 import { approveCandidate, bulkApprove, decomposeAsset, importQa76, mergeCandidate, registerAndParse, rejectCandidate, uploadsDir } from "@/lib/ingest/pipeline";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
 
 function fail(e: unknown): ActionResult {
-  const raw = e instanceof Error ? e.message : String(e);
-  // Anthropic API 쪽 사유는 사람이 할 일로 번역한다 (2026-10-16: 키는 유효했으나 크레딧 0으로 400 발생)
-  if (/credit balance is too low/i.test(raw)) return { ok: false, message: "Anthropic API 크레딧이 없습니다. Anthropic 콘솔 › Plans & Billing에서 크레딧을 충전한 뒤 다시 「AI 분해」를 누르세요. 파일은 parsed 상태로 남아 있어 재시도할 수 있습니다." };
-  if (/invalid x-api-key|authentication_error/i.test(raw)) return { ok: false, message: "ANTHROPIC_API_KEY가 유효하지 않습니다. .env.local의 값을 확인하세요." };
-  if (/rate_limit|overloaded/i.test(raw)) return { ok: false, message: "API 속도 제한 또는 과부하입니다. 잠시 후 다시 시도하세요." };
-  return { ok: false, message: raw };
+  return { ok: false, message: humanizeAiError(e) };
 }
 
 /** 로컬 절대 경로 등록 (v0는 같은 PC에서 돌므로 원본 경로를 바로 읽는다). */
@@ -103,6 +99,75 @@ export async function mergeAction(id: string, contentId: string): Promise<Action
     revalidatePath("/review");
     revalidatePath("/contents");
     return { ok: true, message: "기존 Q&A에 출처를 병합했습니다." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ───────── F1 문의창구 ─────────
+import { ask, type AskResult } from "@/lib/ask/ask";
+import { importOfficialIndex } from "@/lib/ask/official";
+import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/ingest/pipeline";
+
+export type AskState = { result?: AskResult; error?: string } | null;
+
+export async function askAction(_: AskState, form: FormData): Promise<AskState> {
+  const q = String(form.get("question") ?? "").trim();
+  if (q.length < 2) return { error: "질문을 입력하세요." };
+  try {
+    const result = await ask(q);
+    revalidatePath("/unresolved");
+    return { result };
+  } catch (e) {
+    return { error: fail(e).message };
+  }
+}
+
+export async function importOfficialAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  try {
+    const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
+    const r = await importOfficialIndex(p);
+    return { ok: true, message: `공식 근거 인덱스 ${r.docs}건 등록(갱신)` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function verdictAction(inquiryId: string, verdict: "correct" | "incorrect" | "hold", note: string): Promise<ActionResult> {
+  try {
+    await setVerdict(inquiryId, verdict, note);
+    return { ok: true, message: `판정 저장: ${verdict}` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function resolveAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  try {
+    const id = String(form.get("inquiryId"));
+    const action = String(form.get("action"));
+    if (action === "to_candidate") {
+      const answer = String(form.get("answer") ?? "").trim();
+      if (answer.length < 10) return { ok: false, message: "답을 10자 이상 써 주세요." };
+      const cid = await inquiryToCandidate(id, answer, String(form.get("category") ?? "기능"));
+      revalidatePath("/review");
+      revalidatePath("/unresolved");
+      return { ok: true, message: `검수 큐로 보냈습니다 (후보 ${cid.slice(0, 8)})` };
+    }
+    if (action === "link_existing") {
+      const contentId = String(form.get("contentId") ?? "").trim();
+      if (!contentId) return { ok: false, message: "연결할 FAQ를 고르세요." };
+      await inquiryLinkExisting(id, contentId);
+      revalidatePath("/unresolved");
+      revalidatePath("/contents");
+      return { ok: true, message: "기존 FAQ에 연결했습니다." };
+    }
+    if (action === "discard") {
+      await inquiryDiscard(id, String(form.get("note") ?? ""));
+      revalidatePath("/unresolved");
+      return { ok: true, message: "폐기했습니다." };
+    }
+    return { ok: false, message: "알 수 없는 액션" };
   } catch (e) {
     return fail(e);
   }

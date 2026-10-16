@@ -12,6 +12,8 @@ const NAV = [
   ["/assets", "자산 (Bronze)"],
   ["/review", "검수 큐 (Silver)"],
   ["/contents", "공용 FAQ (Gold)"],
+  ["/ask", "문의 테스트 (F1)"],
+  ["/unresolved", "미해결 질문"],
 ] as const;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

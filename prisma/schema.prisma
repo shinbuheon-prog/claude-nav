@@ -121,6 +121,7 @@ model Content {
   tags            String[]
   category        String?       // 76문항 8장: 계약구조|지원|기능|보안|이관|시트|과금|청구 (R2-10)
   sourceRefs      Json?         @map("source_refs") // [{assetId, pageNo, filename}] — 출처 필수 (Domain Rule)
+  officialRefs    String[]      @default([]) @map("official_refs") // official_docs.code 배열 (F1-33)
   authorId        String?       @map("author_id") @db.Uuid
   publishedBy     String?       @map("published_by") // v0: 'cm_operator'
   publishedAt     DateTime?     @map("published_at")
@@ -206,12 +207,15 @@ model QaCandidate {
 }
 
 model OfficialDoc {
-  id          String   @id @default(uuid()) @db.Uuid
-  url         String   @unique
+  id          String    @id @default(uuid()) @db.Uuid
+  url         String    @unique
   title       String
-  summaryMd   String   @map("summary_md")
-  contentHash String   @map("content_hash")
-  lastFetched DateTime @map("last_fetched")
+  code        String?   @unique // 76문항 근거 인덱스 코드 R-n · P-n · E-n (F1-33). v0는 링크만
+  relatedQ    Int[]     @default([]) @map("related_q") // 인덱스 표의 "관련 문항"
+  tier        String?   // verified(원문 대조) | listed(존재 확인)
+  summaryMd   String?   @map("summary_md") // v1 크롤 후 채움
+  contentHash String?   @map("content_hash")
+  lastFetched DateTime? @map("last_fetched")
 
   embeddings OfficialDocEmbedding[]
 
@@ -234,18 +238,28 @@ model OfficialDocEmbedding {
 /// F1 문의창구 · F5 FAQ 미해결 질문
 model Inquiry {
   id           String        @id @default(uuid()) @db.Uuid
-  tenantId     String        @map("tenant_id") @db.Uuid
-  userId       String        @map("user_id") @db.Uuid
+  tenantId     String?       @map("tenant_id") @db.Uuid // v0: NULL (공용·단일 운영자)
+  userId       String?       @map("user_id") @db.Uuid // v0: NULL
   question     String
+  cacheKey     String?       @map("cache_key") // F1-30 정규화 해시
   answerMd     String?       @map("answer_md")
-  citations    Json?         // [{n, kind: official|content, id|url, validFrom?}]
+  citations    Json?         // [{n, contentId, title, filename, pageNo, validFrom, officialRefs:[{code,title,url}]}]
+  stage        String?       // F1-21: faq_direct | generated | cached | unanswerable | error
+  candidates   Json?         // F1-27: 후보 20건 [{contentId, title, score, simTitle, tokenRatio}]
+  tokensIn     Int?          @map("tokens_in")
+  tokensOut    Int?          @map("tokens_out")
+  costUsd      Decimal?      @map("cost_usd") @db.Decimal(12, 6)
+  verdict      String?       // F1-35: correct | incorrect | hold
+  verdictNote  String?       @map("verdict_note")
+  resolution   Json?         // F1-34: {action: to_candidate|link_existing|discard, targetId?, note?, at}
   status       InquiryStatus
   escalatedTo  Role?         @map("escalated_to")
   createdAt    DateTime      @default(now()) @map("created_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
 
   @@index([tenantId, status])
+  @@index([cacheKey, createdAt])
   @@map("inquiries")
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { bulkApproveAction, decomposeAction, importQa76Action, ingestPathAction, uploadAction, type ActionResult } from "../actions";
+import { bulkApproveAction, decomposeAction, importOfficialAction, importQa76Action, ingestPathAction, uploadAction, type ActionResult } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,15 +17,21 @@ export function IngestForms() {
   const [r1, a1, p1] = useActionState(importQa76Action, null);
   const [r2, a2, p2] = useActionState(ingestPathAction, null);
   const [r3, a3, p3] = useActionState(uploadAction, null);
+  const [r4, a4, p4] = useActionState(importOfficialAction, null);
   return (
     <div className="grid gap-4 md:grid-cols-3">
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-sm">① 76문항 매핑 직접 들여오기 (R2-15)</CardTitle></CardHeader>
-        <CardContent>
+        <CardHeader className="pb-2"><CardTitle className="text-sm">① 76문항 매핑 직접 들여오기 (R2-15) · 공식 근거 인덱스 (F1-33)</CardTitle></CardHeader>
+        <CardContent className="space-y-3">
           <form action={a1} className="space-y-2">
             <Input name="path" defaultValue={QA76_DEFAULT} />
-            <Button type="submit" disabled={p1} size="sm">{p1 ? "처리 중…" : "들여오기"}</Button>
+            <Button type="submit" disabled={p1} size="sm">{p1 ? "처리 중…" : "Q&A 들여오기"}</Button>
             <Msg r={r1} />
+          </form>
+          <form action={a4} className="space-y-2 border-t pt-2">
+            <input type="hidden" name="path" value={QA76_DEFAULT} />
+            <Button type="submit" disabled={p4} size="sm" variant="secondary">{p4 ? "처리 중…" : "공식 근거 인덱스 25건 등록"}</Button>
+            <Msg r={r4} />
           </form>
         </CardContent>
       </Card>

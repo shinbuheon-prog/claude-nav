@@ -1,0 +1,22 @@
+import { prisma } from "@/lib/db";
+import { hasApiKey } from "@/lib/ai/client";
+import { AskPanel } from "./ui";
+
+export default async function AskPage() {
+  const [gold, official, recent] = await Promise.all([
+    prisma.content.count({ where: { status: "published", type: "faq" } }),
+    prisma.officialDoc.count({ where: { code: { not: null } } }),
+    prisma.inquiry.findMany({ orderBy: { createdAt: "desc" }, take: 10, select: { id: true, question: true, stage: true, verdict: true, createdAt: true } }),
+  ]);
+  return (
+    <div className="space-y-4">
+      <div>
+        <h1 className="text-xl font-semibold">문의 테스트 (F1)</h1>
+        <p className="text-sm text-muted-foreground">
+          Gold FAQ {gold}건 · 공식 근거 인덱스 {official}건 · AI 키 {hasApiKey() ? "있음" : "없음(직반환 경로만 동작)"} · 흐름: 캐시 → 후보 20 → 유사도 ≥0.6 직반환 → Sonnet 생성(후보 8) → 인용 검증 (F1-21)
+        </p>
+      </div>
+      <AskPanel recent={recent.map((r) => ({ ...r, createdAt: r.createdAt.toISOString().slice(11, 16) }))} />
+    </div>
+  );
+}
