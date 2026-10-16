@@ -5,7 +5,8 @@
 | 문서 | 설명 |
 |------|------|
 | [README.md](../README.md) | 프로젝트 개요 |
-| [PRD.md](PRD.md) | 기획서. 기능·사용자·과금·확인 필요 항목의 단일 출처 |
+| [GOALS.md](GOALS.md) | Goal · 목적 · 목표 · 고객 가치 4축 · 수익 3층 · 역산 표. PRD·ROADMAP과 충돌하면 이 문서가 이긴다 |
+| [PRD.md](PRD.md) | 기획서. 기능(F1~F10)·사용자·과금·확인 필요 항목 |
 | [CLAUDE.md](../CLAUDE.md) | AI 협업 규칙 + 도메인 규칙 |
 | [PROGRESS.md](../PROGRESS.md) | 태스크 추적 |
 | [QUICK_REF.md](QUICK_REF.md) | 자주 쓰는 명령·경로 한 장 |

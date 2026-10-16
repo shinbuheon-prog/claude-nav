@@ -12,6 +12,10 @@
 - https://platform.claude.com/docs/en/manage-claude/compliance-api-access — Compliance API (F4 ③)
 - https://claude.ai/admin-settings/api-access — 고객사 Primary owner가 키를 만드는 화면 (온보딩 가이드에 캡처 필요)
 
+## LilysAI 라이브러리 (사용자 축적 요약, 비공식)
+- https://lilys.ai — 폴더 `AI 도구·실무활용`(11건), `AI 시장·전략`(11건), 미분류 Claude 영상 요약 30여 건. 목록과 사용 규칙은 CONTENT_INVENTORY.md H
+- 조회는 `lilys-library` 스킬(list_projects 키워드 검색). 새 소스 등록(create_project)은 과금이므로 사용자 지시 때만
+
 ## 차용한 외부 자료
 - https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling — grill-spec 스킬 원전
 

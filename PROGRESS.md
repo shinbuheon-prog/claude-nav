@@ -18,6 +18,8 @@ Last updated: 2026-10-16
 
 - [x] 2026-10-16 전체 흐름 설계안 덱 14장 (`docs/deck/`, Cortex 도식 4종 벤치마크). Prisma 6.19 고정, 스키마 검증 통과, lint 통과
 
+- [x] 2026-10-16 자산 전수 조사(영업 폴더 248+159+68 · GitHub 9 · 다운로드 60여 건 · LilysAI 36건) → docs/GOALS.md(Goal·목적·목표 9·가치 4축·수익 3층·역산 표), PRD F7~F10 추가, CONTENT_INVENTORY E~G
+
 ## 메모
 - **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.
 
