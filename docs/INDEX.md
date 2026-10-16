@@ -21,7 +21,7 @@
 | [API.md](API.md) | 외부 연동: Anthropic 문서 수집, Compliance API, Bedrock |
 | [BILLING.md](BILLING.md) | 구독 모델, 청구서 기반 과금 |
 | [DESIGN.md](DESIGN.md) | 브랜드, 컴포넌트, 대시보드 시각화 |
-| [DEPLOY.md](DEPLOY.md) | AWS 서울 리전 배포 |
+| [DEPLOY.md](DEPLOY.md) | AWS 배포 (리전은 계약 시 지정) |
 | [TEST.md](TEST.md) | 테스트 전략 |
 
 ## 기획 덱

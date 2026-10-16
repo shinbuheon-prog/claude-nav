@@ -71,7 +71,7 @@
 
 ## 5. 비기능 요구
 - 테넌트 격리: 단일 DB, 모든 테이블에 `tenant_id`, Postgres RLS. 공용 콘텐츠는 `tenant_id IS NULL`.
-- 데이터 위치: AWS 서울 리전. 고객사 보안 질의서에 그대로 답할 수 있어야 한다.
+- 데이터 위치: AWS. 고객사 계정은 클래스메소드(AWS Japan 파트너 계약)를 통해 발급되므로 리전은 계약 시 명시하고, 보안 질의서에는 그 리전으로 답한다. 문서·코드에 특정 리전명("서울 리전" 등)을 전제로 적지 않는다 (2026-10-16 정정).
 - 앱 자체 감사 로그: 로그인, CSV 업로드, 자산 승격, 설정 변경.
 - 보존: CSV·대화 로그는 테넌트별 보존 기간 설정(기본 13개월), 만료 자동 삭제.
 - 로그인: v1 이메일 초대(Cognito), v2 SAML/OIDC SSO.
@@ -90,7 +90,7 @@
 | DB | PostgreSQL + pgvector (Aurora Serverless v2 또는 RDS) | 테넌트 RLS와 벡터 검색을 한 DB에서 |
 | ORM | Prisma | |
 | 인증 | Amazon Cognito | 이메일 초대 → SAML/OIDC 확장이 같은 서비스 안 |
-| AI | Claude via Amazon Bedrock (서울 리전), 폴백 Anthropic API | 데이터 역외 이전 질의 대응, Members 청구 연계 |
+| AI | Claude via Amazon Bedrock (앱과 같은 리전), 폴백 Anthropic API | 데이터 위치 질의에 리전 단위로 답할 수 있음, Members 청구 연계 |
 | 파일 | S3 | |
 | 메일 | SES | |
 | 호스팅 | AWS Amplify Hosting (SSR) | 초기 운영 부담 최소. 성장 시 ECS |

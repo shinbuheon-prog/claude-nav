@@ -7,7 +7,7 @@
 - 설계 초안. 프롬프트는 `ref/prompts/`에 둔다.
 
 ## 모델
-- 기본: Claude via Amazon Bedrock, 서울 리전. 모델 ID는 환경변수로 두고 코드에 박지 않는다.
+- 기본: Claude via Amazon Bedrock, 앱과 같은 리전(환경 변수). 모델 ID는 환경변수로 두고 코드에 박지 않는다.
 - 분해·요약 같은 대량 작업은 Haiku급, 답변 생성은 Sonnet급, 검수 보조는 Opus급으로 나눈다.
 - 임베딩: Bedrock 제공 임베딩 모델(1024차원). 모델 바꾸면 전체 재임베딩이므로 `embedding_model` 열에 기록.
 

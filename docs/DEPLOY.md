@@ -1,7 +1,7 @@
 # DEPLOY — claude-nav
 
 ## Purpose
-AWS 서울 리전(ap-northeast-2)에 1인이 운영할 수 있게 배포한다.
+AWS에 1인이 운영할 수 있게 배포한다. 리전은 고객사 계정 조건(클래스메소드 경유 AWS Japan 발급)에 따라 계약 시 지정하며, 코드·문서에 특정 리전명을 박지 않는다. 리전 값은 환경 변수 AWS_REGION 하나로 통일한다.
 
 ## Current State
 - 미배포.

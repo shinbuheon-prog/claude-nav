@@ -47,3 +47,6 @@ next-env.d.ts
 
 # 덱 렌더 검수용 이미지 (2026-10-16)
 docs/deck/_render/
+
+# .env.example은 커밋한다 (2026-10-16)
+!.env.example

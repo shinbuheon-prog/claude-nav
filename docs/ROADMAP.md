@@ -22,7 +22,7 @@
 - [ ] F4 ① 라이브러리 ② 사례집, 승격 워크플로우(권장안 B), 정제 계층 구조(권장안 A)
 - [ ] F5 고객사 FAQ + 미해결 질문 → 관리자 큐 → CM 에스컬레이션
 - [ ] 앱 감사 로그, 보존 기간 설정
-- [ ] AWS 서울 배포 (Amplify Hosting + RDS + S3 + SES + Bedrock)
+- [ ] AWS 배포 (Amplify Hosting + RDS + S3 + SES + Bedrock, 리전은 계약 시 지정)
 - [ ] 파일럿 고객 계약 (PRD §9-7) 및 과금 확정 (§9-2)
 
 ## v2 — 확장 (2027 상반기)

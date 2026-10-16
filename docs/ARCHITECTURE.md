@@ -1,14 +1,14 @@
 # ARCHITECTURE — claude-nav
 
 ## Purpose
-멀티테넌트 SaaS를 1인이 운영할 수 있는 최소 구성으로 설계한다. 모든 고객사 데이터는 AWS 서울 리전 안에 머문다.
+멀티테넌트 SaaS를 1인이 운영할 수 있는 최소 구성으로 설계한다. 모든 고객사 데이터는 지정한 AWS 리전 안에 머문다. 고객사 계정은 클래스메소드(AWS Japan 파트너 계약)를 통해 발급되므로 리전은 계약 시 명시하고, 특정 리전명을 전제로 적지 않는다.
 
 ## Current State
 - 설계 초안. 구현 전.
 
 ## 구성도 (텍스트)
 ```
-[브라우저] ─ HTTPS ─> [Amplify Hosting: Next.js 15 SSR]
+[브라우저] ─ HTTPS ─> [Amplify Hosting: Next.js 16 SSR]
                           │  Server Actions / Route Handlers
                           ├─> [Cognito]  로그인·역할 클레임
                           ├─> [RDS Postgres + pgvector]  테넌트 데이터·벡터

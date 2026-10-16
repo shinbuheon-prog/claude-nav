@@ -9,7 +9,7 @@
 ## 외부 연동
 | 대상 | 용도 | 버전 | 인증 | 메모 |
 |---|---|---|---|---|
-| Amazon Bedrock | 답변 생성·분해·임베딩 | v0 | IAM 역할 | 서울 리전 |
+| Amazon Bedrock | 답변 생성·분해·임베딩 | v0 | IAM 역할 | 앱과 같은 리전. Claude 모델 제공 리전인지 확인 |
 | Anthropic 공식 문서(HTTP) | 일 1회 수집·요약 | v0 | 없음 | robots 준수, 허용 도메인만 |
 | Anthropic API | Bedrock 장애 시 폴백 | v1 | API 키(Secrets Manager) | 역외 전송이라 테넌트 설정으로 끄기 가능 |
 | Claude Enterprise Analytics API | 사용자별 활동·DAU/WAU/MAU·좌석·프로젝트/Skill/커넥터·토큰·비용 | v1 | 고객사 Primary owner가 발급한 Analytics API 키(`read:analytics`)를 테넌트별 Secrets Manager에 등록. `x-api-key` + `anthropic-version` 헤더 | `https://api.anthropic.com/v1/organizations/analytics/`. 2026-01-01 이후, 활동 1일 지연, 비용 월 마감+7일까지 수정, 조직당 60 rpm. 페이지네이션 커서는 쿼리 고정. 금액은 센트 단위 소수 문자열. 공식: platform.claude.com/docs/en/manage-claude/analytics-api (2026-10-16 확인) |
