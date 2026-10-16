@@ -1,0 +1,22 @@
+# Claude Code harness
+.claude/settings.local.json
+.claude/projects/
+.claude/session.log
+.claude/ctx.json
+
+# 환경 변수
+.env
+.env.local
+.env.*.local
+
+# 스택별
+node_modules/
+.next/
+dist/
+coverage/
+*.tsbuildinfo
+
+# 고객 데이터 (앱에 들여온 사본은 절대 커밋하지 않음)
+data/customers/
+data/uploads/
+*.csv
