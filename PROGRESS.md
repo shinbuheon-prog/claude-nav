@@ -11,7 +11,18 @@ Last updated: 2026-10-16
 - [x] Phase 2: GitHub 저장소 — https://github.com/shinbuheon-prog/claude-nav (private), main 푸시 완료
 - [x] Phase 4: 최종 검증 — 하네스 파일 gitignore 확인, 추적 파일 21개
 
+- [x] 2026-10-16 차용: 사례집 P1~P6 → CLAUDE.md, grilling → `.claude/skills/grill-spec`, 일본어 원본 5건 → CONTENT_INVENTORY D
+- [x] 2026-10-16 PRD §9-1 해소: Claude Enterprise Analytics API 공식 제공 확인 → F3 v1 API 연동 + CSV 폴백
+- [x] 2026-10-16 로컬 게이트 `.githooks/pre-commit` (고객사명·CSV·시크릿 차단, 동작 검증 완료)
+- [x] 2026-10-16 Next.js 16 스캐폴딩, Prisma 스키마 초안(`prisma/schema.prisma`), RLS 초안(`prisma/sql/rls.sql`), `.env.example`
+
+- [x] 2026-10-16 전체 흐름 설계안 덱 14장 (`docs/deck/`, Cortex 도식 4종 벤치마크). Prisma 6.19 고정, 스키마 검증 통과, lint 통과
+
+## 메모
+- **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.
+
 ## 대기 중
-- [ ] PRD "확인 필요" 7개 항목 해소 (docs/PRD.md §9)
-- [ ] v0 PoC: 리가켐바이오 자산 7건으로 FAQ + 문의창구 프로토타입
-- [ ] Next.js 스캐폴딩 (`npx create-next-app@latest`) 및 Prisma 스키마 초안
+- [ ] PRD §9 보류 항목 7개 (2·3·4·5·6·7·8)
+- [ ] 로컬 Postgres(pgvector) 띄우고 `prisma migrate dev` + rls.sql 적용
+- [ ] v0 PoC: 시드 자산(CONTENT_INVENTORY A5 + 마스터 FAQ)으로 F6 분해 → F5 FAQ → F1 문의창구 최소형. 각 기능 착수 전 `grill-spec` 라운드
+- [ ] F3 Analytics API 클라이언트 (엔드포인트 레퍼런스 확인 후)

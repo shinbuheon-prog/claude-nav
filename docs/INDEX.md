@@ -24,6 +24,12 @@
 | [DEPLOY.md](DEPLOY.md) | AWS 서울 리전 배포 |
 | [TEST.md](TEST.md) | 테스트 전략 |
 
+## 기획 덱
+| 문서 | 설명 |
+|------|------|
+| [deck/claude-nav_전체흐름_설계안_2026.10.16.pptx](deck/claude-nav_전체흐름_설계안_2026.10.16.pptx) | 전체 흐름 설계안 14장 (내부 기획용). PDF 동봉 |
+| [deck/make_design_deck.js](deck/make_design_deck.js) | 덱 빌드 스크립트. 수정은 여기서, PDF는 출력 전용 |
+
 ## 콘텐츠 문서
 | 문서 | 설명 |
 |------|------|

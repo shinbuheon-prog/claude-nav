@@ -86,7 +86,7 @@
 ## 7. 기술 스택 (권장안)
 | 층 | 선택 | 이유 |
 |---|---|---|
-| 프런트·서버 | Next.js 15 App Router, TypeScript, Tailwind | 1인 개발, 한 저장소 |
+| 프런트·서버 | Next.js 16 App Router, TypeScript, Tailwind | 1인 개발, 한 저장소 |
 | DB | PostgreSQL + pgvector (Aurora Serverless v2 또는 RDS) | 테넌트 RLS와 벡터 검색을 한 DB에서 |
 | ORM | Prisma | |
 | 인증 | Amazon Cognito | 이메일 초대 → SAML/OIDC 확장이 같은 서비스 안 |

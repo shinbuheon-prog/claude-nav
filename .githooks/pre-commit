@@ -4,10 +4,12 @@
 # 차단 항목: ① 고객 데이터 파일(CSV) ② 고객사명·담당자명 노출 ③ 시크릿 패턴
 set -u
 fail=0
-staged=$(git diff --cached --name-only --diff-filter=ACM)
+# core.quotePath=false: 한글 경로가 8진수 이스케이프로 나와 git show가 실패하는 문제 방지 (2026-10-16, 덱 파일 커밋 차단 사고)
+staged=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM)
 [ -z "$staged" ] && exit 0
 
 # ① CSV·업로드 사본은 커밋 금지
+IFS=$'\n'
 for f in $staged; do
   case "$f" in
     *.csv|data/customers/*|data/uploads/*) echo "[gate] 고객 데이터 파일은 커밋할 수 없습니다: $f"; fail=1;;

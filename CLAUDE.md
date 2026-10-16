@@ -2,7 +2,7 @@
 
 ## Project Context
 - 제품: Claude Enterprise 도입지원 웹앱. 클래스메소드코리아가 고객사에 유료로 배포하는 멀티테넌트 SaaS
-- 스택: TypeScript · Next.js 15 (App Router) · PostgreSQL + pgvector · Prisma | 팀 규모: 혼자 | 배포: AWS 서울 리전
+- 스택: TypeScript · Next.js 16 (App Router) · PostgreSQL + pgvector · Prisma | 팀 규모: 혼자 | 배포: AWS 서울 리전
 - 작업 언어: 한국어로 응답할 것. 코드 식별자·커밋 메시지는 영어
 - 컨텍스트 스냅샷: `.claude/ctx.json` (변수 희석 시 재읽을 것)
 - 기획 결정의 단일 출처: `docs/PRD.md`. 기능을 추가·변경하기 전에 PRD의 "확인 필요" 표를 먼저 본다
