@@ -163,6 +163,7 @@ export async function importQa76(absPath: string) {
         needsValidityTag: validity.length > 0,
         validityHints: validity,
         maskHints: findMaskHints(full),
+        meta: { qNums: i.q_nums, chapter: i.chapter, verdict: i.verdict, originalLabel: i.question, draftBy: null },
       };
     }),
   });
@@ -185,7 +186,7 @@ export async function approveCandidate(
 
   const validFrom = edits.validFrom ? new Date(edits.validFrom) : c.asset.docDate;
   // F1-33: 76문항 건은 저장된 원래 라벨(Q 번호)로 공식 근거 코드를 역매핑한다. 그 외는 검수자가 적은 코드만.
-  const officialRefs = await resolveOfficialRefs(c.question, c.pageNo, edits.officialRefs ?? []);
+  const officialRefs = await resolveOfficialRefs(c.question, c.pageNo, edits.officialRefs ?? [], c.meta);
   return prisma.$transaction(async (tx) => {
     await tx.$executeRawUnsafe(`SET LOCAL app.role = 'cm_operator'`);
     const content = await tx.content.create({

@@ -193,6 +193,7 @@ model QaCandidate {
   needsValidityTag Boolean         @default(false) @map("needs_validity_tag")
   validityHints    Json?           @map("validity_hints") // 감지된 단가·한도·모델명 문자열
   maskHints        Json?           @map("mask_hints") // 고객사명·담당자명·이메일·전화 후보 (R1-5)
+  meta             Json?           // {qNums:[..], chapter, verdict, originalLabel, draftBy:"claude"|null, reviewNote} — 76문항 출처 번호 보존 (F1-33)
   status           CandidateStatus @default(pending)
   mergedIntoId     String?         @map("merged_into_id") @db.Uuid // R2-14 병합 시 대상 content
   contentId        String?         @map("content_id") @db.Uuid // 승인 시 생성된 content

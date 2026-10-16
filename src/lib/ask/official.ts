@@ -51,9 +51,10 @@ export function codesForQuestion(qNums: number[], chapter: number, index: { code
   return CHAPTER_CODES[chapter] ?? [];
 }
 
-export async function resolveOfficialRefs(storedQuestion: string, chapter: number, explicit: string[]): Promise<string[]> {
+export async function resolveOfficialRefs(storedQuestion: string, chapter: number, explicit: string[], meta?: unknown): Promise<string[]> {
   if (explicit.length) return [...new Set(explicit)];
-  const qNums = parseQNums(storedQuestion);
+  const m = (meta ?? {}) as { qNums?: unknown };
+  const qNums = Array.isArray(m.qNums) && m.qNums.every((n) => Number.isInteger(n)) ? (m.qNums as number[]) : parseQNums(storedQuestion);
   if (!qNums.length) return [];
   const index = await prisma.officialDoc.findMany({ where: { code: { not: null } }, select: { code: true, relatedQ: true } });
   return codesForQuestion(qNums, chapter, index.map((d) => ({ code: d.code!, relatedQ: d.relatedQ })));

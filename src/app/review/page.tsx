@@ -45,6 +45,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
             maskHints: ((c.maskHints as MaskHint[] | null) ?? []),
             source: `${c.asset.filename} · p.${c.pageNo}`,
             docDate: c.asset.docDate ? c.asset.docDate.toISOString().slice(0, 10) : "",
+            meta: (c.meta as { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null } | null) ?? null,
           }}
           similar={similar.map((s) => ({ id: s.id, title: s.title, sim: Number(s.sim) }))}
         />

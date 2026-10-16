@@ -13,6 +13,7 @@ const CATEGORIES = ["계약구조", "지원", "기능", "보안", "이관", "시
 type Candidate = {
   id: string; question: string; answer: string; maskedAnswer: string; category: string; confidence: number;
   needsValidityTag: boolean; validityHints: string[]; maskHints: { type: string; value: string }[]; source: string; docDate: string;
+  meta: { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null } | null;
 };
 
 export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; similar: { id: string; title: string; sim: number }[] }) {
@@ -31,6 +32,8 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
         {c.needsValidityTag && <Badge variant="destructive">시효 정보</Badge>}
         {c.maskHints.length > 0 && <Badge variant="destructive">마스킹 후보 {c.maskHints.length}</Badge>}
         {c.docDate && <span className="text-muted-foreground">문서 날짜 {c.docDate}</span>}
+        {c.meta?.qNums?.length ? <Badge variant="outline">원 문항 Q{c.meta.qNums.join(",")}{c.meta.verdict ? ` ${c.meta.verdict}` : ""}</Badge> : null}
+        {c.meta?.draftBy && <Badge>질문 AI 초안 — 검수 필요</Badge>}
       </CardHeader>
       <CardContent>
         <form action={act} className="grid gap-3 md:grid-cols-[1fr_280px]">
@@ -38,6 +41,7 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
           <div className="space-y-2">
             <label className="text-xs text-muted-foreground">질문 {c.question.startsWith("[질문 복원 필요]") && <span className="text-destructive">— 원문에 질문 문장이 없습니다. 답을 보고 고객 질문을 써 주세요.</span>}</label>
             <Textarea name="question" defaultValue={c.question} rows={2} />
+            {c.meta?.reviewNote && <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900">검수 메모: {c.meta.reviewNote}</p>}
             <label className="text-xs text-muted-foreground">답 {c.maskHints.length > 0 && (
               <button type="button" className="ml-2 underline" onClick={() => setUseMasked((v) => !v)}>{useMasked ? "원문 보기" : "마스킹본 보기"}</button>
             )}</label>
