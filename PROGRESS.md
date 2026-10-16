@@ -27,6 +27,8 @@ Last updated: 2026-10-16
 ## 메모
 - **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.
 
+- [x] 2026-10-16 grill-me·grilling 설치(mattpocock/skills, skills-lock.json 기록). grill-with-docs·domain-modeling은 보류 — F2 착수 전에 용어집·ADR 세션용으로 재논의 (PRD의 "승격"·"자산" 용어 충돌이 근거)
+
 ## 대기 중
 - [ ] PRD §9 보류 항목 7개 (2·3·4·5·6·7·8)
 - [ ] 로컬 Postgres(pgvector) 띄우고 `prisma migrate dev` + rls.sql 적용
