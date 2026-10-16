@@ -20,6 +20,8 @@ Last updated: 2026-10-16
 
 - [x] 2026-10-16 자산 전수 조사(영업 폴더 248+159+68 · GitHub 9 · 다운로드 60여 건 · LilysAI 36건) → docs/GOALS.md(Goal·목적·목표 9·가치 4축·수익 3층·역산 표), PRD F7~F10 추가, CONTENT_INVENTORY E~G
 
+- [x] 2026-10-16 v0 착수: grill-spec 라운드 1·2(결정 19건 → PRD F6), Docker pgvector(포트 15432 — 55432는 Hyper-V 예약 범위라 실패), 마이그레이션·RLS·published 가드 트리거 적용(양방향 검증), F6 파이프라인 구현(파서·분해·마스킹·시효·검수 큐·Gold FAQ), 76문항 46행 들여오기 → 1건 승인까지 브라우저로 확인
+
 ## 메모
 - **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.
 

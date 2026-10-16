@@ -8,7 +8,12 @@ import { approveCandidate, bulkApprove, decomposeAsset, importQa76, mergeCandida
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
 
 function fail(e: unknown): ActionResult {
-  return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  const raw = e instanceof Error ? e.message : String(e);
+  // Anthropic API 쪽 사유는 사람이 할 일로 번역한다 (2026-10-16: 키는 유효했으나 크레딧 0으로 400 발생)
+  if (/credit balance is too low/i.test(raw)) return { ok: false, message: "Anthropic API 크레딧이 없습니다. Anthropic 콘솔 › Plans & Billing에서 크레딧을 충전한 뒤 다시 「AI 분해」를 누르세요. 파일은 parsed 상태로 남아 있어 재시도할 수 있습니다." };
+  if (/invalid x-api-key|authentication_error/i.test(raw)) return { ok: false, message: "ANTHROPIC_API_KEY가 유효하지 않습니다. .env.local의 값을 확인하세요." };
+  if (/rate_limit|overloaded/i.test(raw)) return { ok: false, message: "API 속도 제한 또는 과부하입니다. 잠시 후 다시 시도하세요." };
+  return { ok: false, message: raw };
 }
 
 /** 로컬 절대 경로 등록 (v0는 같은 PC에서 돌므로 원본 경로를 바로 읽는다). */
