@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
+import { db, definePage } from "@/lib/tenancy";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { fmtUsd, shares } from "@/lib/analytics/calc";
@@ -47,9 +47,9 @@ function Line({ points, label, fmt }: { points: { v: number; provisional: boolea
   );
 }
 
-export default async function UsagePage({ searchParams }: { searchParams: Promise<{ tenant?: string }> }) {
+async function UsagePageImpl({ searchParams }: { searchParams: Promise<{ tenant?: string }> }) {
   const sp = await searchParams;
-  const tenants = await prisma.tenant.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
+  const tenants = await db.tenant.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
   const current = tenants.find((t) => t.id === sp.tenant) ?? tenants[0];
   const v = current ? await loadUsage(current.id) : null;
 
@@ -194,3 +194,5 @@ export default async function UsagePage({ searchParams }: { searchParams: Promis
     </div>
   );
 }
+
+export default definePage(UsagePageImpl);

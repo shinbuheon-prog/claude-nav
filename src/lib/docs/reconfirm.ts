@@ -1,4 +1,4 @@
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { OPERATOR } from "../operator";
 
 /** RV-41·53~56: 재확인 상태 조회와 해소. 자동 해소는 없고, 사람이 호출해야만 바뀐다 (P2). */
@@ -18,13 +18,13 @@ export type ReconfirmGroup = {
 
 /** 대기(pending) 재확인을 변경 이벤트 단위로 묶는다. 최근 변경이 위 (RV-56). */
 export async function listReconfirmGroups(): Promise<ReconfirmGroup[]> {
-  const rows = await prisma.contentReconfirm.findMany({
+  const rows = await db.contentReconfirm.findMany({
     where: { status: "pending", content: { status: "published" } },
     include: { content: { select: { id: true, title: true } }, change: { include: { doc: true } } },
     orderBy: { createdAt: "desc" },
   });
   // 개정 후보가 이미 만들어진 FAQ는 표시해 둔다 (중복 생성 방지)
-  const revs = await prisma.qaCandidate.findMany({ where: { status: "pending" }, select: { meta: true } });
+  const revs = await db.qaCandidate.findMany({ where: { status: "pending" }, select: { meta: true } });
   const revising = new Set(revs.map((r) => (r.meta as { supersedes?: string } | null)?.supersedes).filter(Boolean) as string[]);
 
   const groups = new Map<string, ReconfirmGroup>();
@@ -53,13 +53,13 @@ export async function listReconfirmGroups(): Promise<ReconfirmGroup[]> {
 
 /** "재확인 필요"인 FAQ 수 (중복 제거). 홈 카드·탭 배지·대시보드가 쓴다. */
 export async function pendingReconfirmCount(): Promise<number> {
-  const rows = await prisma.contentReconfirm.findMany({ where: { status: "pending", content: { status: "published" } }, select: { contentId: true }, distinct: ["contentId"] });
+  const rows = await db.contentReconfirm.findMany({ where: { status: "pending", content: { status: "published" } }, select: { contentId: true }, distinct: ["contentId"] });
   return rows.length;
 }
 
 /** FAQ id → 대기 중 재확인 건수. 검색·화면 표시용. */
 export async function pendingByContent(contentIds?: string[]): Promise<Map<string, number>> {
-  const rows = await prisma.contentReconfirm.groupBy({ by: ["contentId"], where: { status: "pending", ...(contentIds ? { contentId: { in: contentIds } } : {}) }, _count: { _all: true } });
+  const rows = await db.contentReconfirm.groupBy({ by: ["contentId"], where: { status: "pending", ...(contentIds ? { contentId: { in: contentIds } } : {}) }, _count: { _all: true } });
   return new Map(rows.map((r) => [r.contentId, r._count._all]));
 }
 
@@ -69,7 +69,7 @@ export async function pendingByContent(contentIds?: string[]): Promise<Map<strin
  */
 export async function clearReconfirms(reconfirmIds: string[], note?: string) {
   if (!reconfirmIds.length) return { cleared: 0, verified: 0 };
-  return prisma.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     const rows = await tx.contentReconfirm.findMany({ where: { id: { in: reconfirmIds }, status: "pending" } });
     const now = new Date();
     await tx.contentReconfirm.updateMany({ where: { id: { in: rows.map((r) => r.id) } }, data: { status: "cleared", clearedBy: OPERATOR, clearedAt: now, note: note?.trim() || null } });
@@ -92,15 +92,15 @@ export async function clearReconfirms(reconfirmIds: string[], note?: string) {
  * 후보가 일반 승인 게이트를 통과해 승인되면 approveCandidate가 이전 FAQ를 폐기·연결한다.
  */
 export async function startRevision(contentId: string) {
-  const c = await prisma.content.findUniqueOrThrow({ where: { id: contentId } });
+  const c = await db.content.findUniqueOrThrow({ where: { id: contentId } });
   if (c.status !== "published") throw new Error("게시 중인 FAQ만 개정할 수 있습니다.");
-  const existing = await prisma.qaCandidate.findFirst({ where: { status: "pending", meta: { path: ["supersedes"], equals: contentId } } });
+  const existing = await db.qaCandidate.findFirst({ where: { status: "pending", meta: { path: ["supersedes"], equals: contentId } } });
   if (existing) return { candidateId: existing.id, created: false };
 
   const ref = Array.isArray(c.sourceRefs) ? (c.sourceRefs as { assetId: string; pageNo: number }[])[0] : undefined;
   const assetId = ref?.assetId ?? c.sourceAssetId;
   if (!assetId) throw new Error("원본 자산이 없는 FAQ는 개정 후보를 만들 수 없습니다.");
-  const cand = await prisma.qaCandidate.create({
+  const cand = await db.qaCandidate.create({
     data: {
       assetId,
       pageNo: ref?.pageNo ?? 0,
@@ -114,7 +114,7 @@ export async function startRevision(contentId: string) {
       meta: { supersedes: contentId, reviewNote: "공식 문서 변경에 따른 개정본 — 변경 내용을 대조해 답을 고친 뒤 승인", draftBy: null },
     },
   });
-  await prisma.auditEvent.create({ data: { action: "reconfirm.start_revision", targetType: "qa_candidate", targetId: cand.id, diff: { supersedes: contentId } } });
+  await db.auditEvent.create({ data: { action: "reconfirm.start_revision", targetType: "qa_candidate", targetId: cand.id, diff: { supersedes: contentId } } });
   return { candidateId: cand.id, created: true };
 }
 
@@ -122,7 +122,7 @@ export async function startRevision(contentId: string) {
 export async function writtenBeforeBaseline(contents: { id: string; officialRefs: string[]; publishedAt: Date | null; createdAt: Date }[]): Promise<Set<string>> {
   const codes = [...new Set(contents.flatMap((c) => c.officialRefs))];
   if (!codes.length) return new Set();
-  const docs = await prisma.officialDoc.findMany({ where: { code: { in: codes } }, select: { code: true, snapshots: { where: { isBaseline: true }, select: { fetchedAt: true }, take: 1 } } });
+  const docs = await db.officialDoc.findMany({ where: { code: { in: codes } }, select: { code: true, snapshots: { where: { isBaseline: true }, select: { fetchedAt: true }, take: 1 } } });
   const baseline = new Map(docs.map((d) => [d.code!, d.snapshots[0]?.fetchedAt ?? null]));
   const out = new Set<string>();
   for (const c of contents) {

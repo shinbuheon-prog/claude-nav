@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { AnalyticsClient, ApiError, AuthError, type AnalyticsFetch } from "./client";
 import { addDays, utcDay } from "./calc";
 
@@ -52,13 +52,13 @@ export async function registerKey(tenantId: string, raw: string, opts: { fetchIm
   fs.writeFileSync(keyFilePath(tenantId), key, { mode: 0o600 });
   const last4 = key.slice(-4);
   const data = { secretArn: `file:data/secrets/analytics_${tenantId}.key`, last4, status: "active", failCount: 0, lastError: null, revokedAt: null };
-  await prisma.analyticsKey.upsert({ where: { tenantId }, update: data, create: { tenantId, ...data } });
-  await prisma.auditEvent.create({ data: { tenantId, action: "analytics.key_register", targetType: "analytics_key", targetId: tenantId, diff: { last4 } } });
+  await db.analyticsKey.upsert({ where: { tenantId }, update: data, create: { tenantId, ...data } });
+  await db.auditEvent.create({ data: { tenantId, action: "analytics.key_register", targetType: "analytics_key", targetId: tenantId, diff: { last4 } } });
   return { ok: true, last4 };
 }
 
 export async function revokeKey(tenantId: string) {
   fs.rmSync(keyFilePath(tenantId), { force: true });
-  await prisma.analyticsKey.updateMany({ where: { tenantId }, data: { status: "revoked", revokedAt: new Date() } });
-  await prisma.auditEvent.create({ data: { tenantId, action: "analytics.key_revoke", targetType: "analytics_key", targetId: tenantId } });
+  await db.analyticsKey.updateMany({ where: { tenantId }, data: { status: "revoked", revokedAt: new Date() } });
+  await db.auditEvent.create({ data: { tenantId, action: "analytics.key_revoke", targetType: "analytics_key", targetId: tenantId } });
 }

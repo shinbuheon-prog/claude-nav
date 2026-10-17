@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { AnalyticsClient, ApiError, AuthError, type AnalyticsFetch } from "./client";
 import { addDays, isActivityProvisional, isCostProvisional, isPeriodExpired, monthKey, splitWindows, utcDay } from "./calc";
 import { loadKey } from "./keys";
@@ -54,14 +54,14 @@ export function sanitizeRaw(rows: Record<string, unknown>[]): Record<string, unk
 async function upsertRaw(tenantId: string, endpoint: string, day: string, paramsKey: string, body: unknown, provisional: boolean, source: string) {
   const bodyHash = hashOf(body);
   const key = { tenantId_endpoint_day_paramsKey: { tenantId, endpoint, day: new Date(`${day}T00:00:00Z`), paramsKey } };
-  const prev = await prisma.analyticsRaw.findUnique({ where: key });
+  const prev = await db.analyticsRaw.findUnique({ where: key });
   if (!prev) {
-    await prisma.analyticsRaw.create({ data: { tenantId, endpoint, day: new Date(`${day}T00:00:00Z`), paramsKey, body: body as object, bodyHash, provisional, source } });
+    await db.analyticsRaw.create({ data: { tenantId, endpoint, day: new Date(`${day}T00:00:00Z`), paramsKey, body: body as object, bodyHash, provisional, source } });
   } else if (prev.bodyHash === bodyHash) {
-    await prisma.analyticsRaw.update({ where: key, data: { provisional, fetchedAt: new Date() } });
+    await db.analyticsRaw.update({ where: key, data: { provisional, fetchedAt: new Date() } });
   } else {
     // 정정된 값: 덮어쓰고 이전 해시를 남긴다
-    await prisma.analyticsRaw.update({ where: key, data: { body: body as object, bodyHash, prevHash: prev.bodyHash, provisional, fetchedAt: new Date(), source } });
+    await db.analyticsRaw.update({ where: key, data: { body: body as object, bodyHash, prevHash: prev.bodyHash, provisional, fetchedAt: new Date(), source } });
   }
 }
 
@@ -82,14 +82,14 @@ export async function collectTenant(tenantId: string, opts: CollectOptions = {})
   const now = opts.now ?? new Date();
   const source = opts.source ?? "api";
   const report: CollectReport = { tenantId, source, sections: {}, truncated: false, calls: 0 };
-  const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  const tenant = await db.tenant.findUniqueOrThrow({ where: { id: tenantId } });
 
   let client = opts.client;
   if (!client) {
     if (source === "seed") {
       client = new AnalyticsClient({ apiKey: "seed", fetchImpl: opts.fetchImpl, maxRpm: opts.maxRpm ?? 0, sleep: opts.sleep });
     } else {
-      const k = await prisma.analyticsKey.findUnique({ where: { tenantId } });
+      const k = await db.analyticsKey.findUnique({ where: { tenantId } });
       if (!k || k.status === "revoked") return { ...report, skipped: "키가 등록되어 있지 않습니다." };
       if (k.status === "invalid" && !opts.force) return { ...report, skipped: "키 확인 필요 — 새 키를 등록하세요." };
       if (k.failCount >= MAX_FAILS && !opts.force) return { ...report, skipped: `연속 ${k.failCount}회 실패로 건너뜁니다. "지금 수집"으로 재시도하세요.` };
@@ -119,7 +119,7 @@ export async function collectTenant(tenantId: string, opts: CollectOptions = {})
   } catch (e) {
     if (e instanceof AuthError) {
       report.authFailed = true;
-      if (source === "api") await prisma.analyticsKey.updateMany({ where: { tenantId }, data: { status: "invalid", lastError: `HTTP ${e.status}: 키가 거부되었습니다`, failCount: { increment: 1 } } });
+      if (source === "api") await db.analyticsKey.updateMany({ where: { tenantId }, data: { status: "invalid", lastError: `HTTP ${e.status}: 키가 거부되었습니다`, failCount: { increment: 1 } } });
       report.calls = c.calls;
       return report;
     }
@@ -129,13 +129,13 @@ export async function collectTenant(tenantId: string, opts: CollectOptions = {})
   report.calls = c.calls;
   const anyOk = Object.values(report.sections).some((s) => s.ok);
   if (source === "api") {
-    if (anyOk) await prisma.analyticsKey.updateMany({ where: { tenantId }, data: { status: "active", failCount: 0, lastError: null, lastCollectedAt: now, lastUsedAt: now } });
+    if (anyOk) await db.analyticsKey.updateMany({ where: { tenantId }, data: { status: "active", failCount: 0, lastError: null, lastCollectedAt: now, lastUsedAt: now } });
     else {
       const note = Object.values(report.sections).map((s) => s.note).filter(Boolean).join(" / ").slice(0, 300);
-      await prisma.analyticsKey.updateMany({ where: { tenantId }, data: { failCount: { increment: 1 }, lastError: note } });
+      await db.analyticsKey.updateMany({ where: { tenantId }, data: { failCount: { increment: 1 }, lastError: note } });
     }
   }
-  await prisma.auditEvent.create({ data: { tenantId, action: "analytics.collect", targetType: "tenant", targetId: tenantId, diff: { source, calls: report.calls, sections: Object.fromEntries(Object.entries(report.sections).map(([k, v]) => [k, v.ok])) } } });
+  await db.auditEvent.create({ data: { tenantId, action: "analytics.collect", targetType: "tenant", targetId: tenantId, diff: { source, calls: report.calls, sections: Object.fromEntries(Object.entries(report.sections).map(([k, v]) => [k, v.ok])) } } });
   return report;
 }
 
@@ -163,7 +163,7 @@ async function collectSummaries(c: AnalyticsClient, tenantId: string, today: str
       byProduct: byProduct as object, provisional: prov, source,
     };
     const dayDate = new Date(`${day}T00:00:00Z`);
-    await prisma.analyticsDailySummary.upsert({ where: { tenantId_day: { tenantId, day: dayDate } }, update: data, create: { tenantId, day: dayDate, ...data } });
+    await db.analyticsDailySummary.upsert({ where: { tenantId_day: { tenantId, day: dayDate } }, update: data, create: { tenantId, day: dayDate, ...data } });
     await upsertRaw(tenantId, "summaries", day, "", s, prov, source);
     n++;
   }
@@ -181,11 +181,11 @@ const dec = (a: string | undefined, b: string | undefined) => (a === undefined ?
 
 async function ensureUpload(tenantId: string, source: string, start: Date, end: Date, refreshedAt: Date | null) {
   const enumSource = source === "seed" ? "seed" : "analytics_api";
-  const found = await prisma.usageUpload.findFirst({ where: { tenantId, source: enumSource, schemaVersion: "analytics-v1" } });
+  const found = await db.usageUpload.findFirst({ where: { tenantId, source: enumSource, schemaVersion: "analytics-v1" } });
   if (found) {
-    return prisma.usageUpload.update({ where: { id: found.id }, data: { periodStart: found.periodStart < start ? found.periodStart : start, periodEnd: found.periodEnd > end ? found.periodEnd : end, refreshedAt: refreshedAt ?? found.refreshedAt } });
+    return db.usageUpload.update({ where: { id: found.id }, data: { periodStart: found.periodStart < start ? found.periodStart : start, periodEnd: found.periodEnd > end ? found.periodEnd : end, refreshedAt: refreshedAt ?? found.refreshedAt } });
   }
-  return prisma.usageUpload.create({ data: { tenantId, source: enumSource, schemaVersion: "analytics-v1", periodStart: start, periodEnd: end, refreshedAt } });
+  return db.usageUpload.create({ data: { tenantId, source: enumSource, schemaVersion: "analytics-v1", periodStart: start, periodEnd: end, refreshedAt } });
 }
 
 async function collectCostUsage(c: AnalyticsClient, tenantId: string, now: Date, source: string, report: CollectReport, _t: string): Promise<Omit<Section, "ok">> {
@@ -241,11 +241,11 @@ async function collectCostUsage(c: AnalyticsClient, tenantId: string, now: Date,
   const first = new Date(`${days[0]}T00:00:00Z`);
   const last = new Date(`${days[days.length - 1]}T00:00:00Z`);
   const up = await ensureUpload(tenantId, source, first, last, refreshedAt);
-  await prisma.$transaction(async (tx) => {
+  await db.$transaction(async (tx) => {
     await tx.usageRow.deleteMany({ where: { uploadId: up.id, date: { gte: first, lte: last } } });
     await tx.usageRow.createMany({
       data: [...merged.values()].map((m) => ({
-        uploadId: up.id, date: new Date(`${m.day}T00:00:00Z`), dept: m.group, product: m.product, model: m.model,
+        uploadId: up.id, tenantId, date: new Date(`${m.day}T00:00:00Z`), dept: m.group, product: m.product, model: m.model,
         inputTokens: BigInt(m.inTok), outputTokens: BigInt(m.outTok), costCents: m.amountStr, listCostCents: m.list, requests: m.requests, provisional: m.prov,
       })),
     });
@@ -286,7 +286,7 @@ async function collectUserSpend(c: AnalyticsClient, tenantId: string, now: Date,
     const prov = isCostProvisional(`${period}-28`, cost.refreshedAt ? new Date(cost.refreshedAt) : null, now) || now.getTime() < next.getTime() + 7 * 86_400_000;
     for (const [userId, u] of byUser) {
       const data = { email: u.actor.email ?? u.actor.email_address ?? null, name: u.actor.name ?? null, deleted: !!u.actor.deleted, amountCents: u.amount, listCents: u.list ?? null, requests: u.requests, totalTokens: BigInt(u.tokens), provisional: prov, source };
-      await prisma.analyticsUserSpend.upsert({ where: { tenantId_period_userId: { tenantId, period, userId } }, update: data, create: { tenantId, period, userId, ...data } });
+      await db.analyticsUserSpend.upsert({ where: { tenantId_period_userId: { tenantId, period, userId } }, update: data, create: { tenantId, period, userId, ...data } });
       n++;
     }
   }
@@ -315,7 +315,7 @@ async function collectAdoption(c: AnalyticsClient, tenantId: string, today: stri
     const day = utcDay(addDays(new Date(`${endUsed}T00:00:00Z`), -1));
     const dayDate = new Date(`${day}T00:00:00Z`);
     await upsertRaw(tenantId, `adoption_${k.kind}`, day, `w=${ADOPTION_WINDOW_DAYS}`, { rows: sanitizeRaw(res.rows) }, false, source);
-    await prisma.$transaction(async (tx) => {
+    await db.$transaction(async (tx) => {
       await tx.analyticsAdoption.deleteMany({ where: { tenantId, day: dayDate, kind: k.kind } });
       const rows = res.rows.map((r) => ({ tenantId, day: dayDate, kind: k.kind, key: String(r[k.id]), name: k.name(r), windowDays: ADOPTION_WINDOW_DAYS, distinctUsers: Number(r.distinct_user_count ?? 0), activityCount: k.activity(r), source }));
       const seen = new Set<string>();
@@ -325,9 +325,9 @@ async function collectAdoption(c: AnalyticsClient, tenantId: string, today: stri
     for (const r of res.rows) {
       if (r.rbac_group_id && r.rbac_group_name) {
         const gk = { tenantId_rbacGroupId: { tenantId, rbacGroupId: r.rbac_group_id } };
-        const ex = await prisma.analyticsGroupName.findUnique({ where: gk });
-        if (!ex) await prisma.analyticsGroupName.create({ data: { tenantId, rbacGroupId: r.rbac_group_id, displayName: r.rbac_group_name, source: "api" } });
-        else if (ex.source === "api" && ex.displayName !== r.rbac_group_name) await prisma.analyticsGroupName.update({ where: gk, data: { displayName: r.rbac_group_name } });
+        const ex = await db.analyticsGroupName.findUnique({ where: gk });
+        if (!ex) await db.analyticsGroupName.create({ data: { tenantId, rbacGroupId: r.rbac_group_id, displayName: r.rbac_group_name, source: "api" } });
+        else if (ex.source === "api" && ex.displayName !== r.rbac_group_name) await db.analyticsGroupName.update({ where: gk, data: { displayName: r.rbac_group_name } });
       }
     }
     n += res.rows.length;
@@ -339,9 +339,9 @@ async function collectAdoption(c: AnalyticsClient, tenantId: string, today: stri
 
 /** 보존 기간을 넘긴 달의 사용자별 행에서 이메일·이름만 지운다. 금액·토큰 집계는 남긴다. */
 export async function purgeExpiredPersonalData(tenantId: string, retentionMonths: number, now: Date): Promise<number> {
-  const periods = await prisma.analyticsUserSpend.findMany({ where: { tenantId, OR: [{ email: { not: null } }, { name: { not: null } }] }, select: { period: true }, distinct: ["period"] });
+  const periods = await db.analyticsUserSpend.findMany({ where: { tenantId, OR: [{ email: { not: null } }, { name: { not: null } }] }, select: { period: true }, distinct: ["period"] });
   const expired = periods.map((p) => p.period).filter((p) => isPeriodExpired(p, retentionMonths, now));
   if (!expired.length) return 0;
-  const r = await prisma.analyticsUserSpend.updateMany({ where: { tenantId, period: { in: expired } }, data: { email: null, name: null } });
+  const r = await db.analyticsUserSpend.updateMany({ where: { tenantId, period: { in: expired } }, data: { email: null, name: null } });
   return r.count;
 }

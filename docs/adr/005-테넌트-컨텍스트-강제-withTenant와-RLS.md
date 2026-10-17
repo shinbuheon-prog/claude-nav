@@ -15,3 +15,11 @@
 
 ## 관련
 - `docs/PRODUCTION_READINESS.md`, `docs/ARCHITECTURE.md`
+
+## 구현 결과 (2026-10-18, B1 완료)
+- **`withTenant`는 `src/lib/tenancy`의 `db`·`runAs`·`db.$transaction`으로 구현**했다. 컨텍스트(역할·테넌트·행위자)는 `AsyncLocalStorage`로 요청 안에서 전파되고, `db.model.op()` 한 번마다 `SET LOCAL`이 걸린 짧은 트랜잭션으로 실행되며, 여러 질의를 묶으려면 `db.$transaction(async (tx) => …)`(열릴 때 한 번 설정, 중첩하면 이어 씀). **컨텍스트 없이 `db`를 쓰면 빈 결과가 아니라 오류**다. 배열 형태 `$transaction([…])`은 지원하지 않는다(원자성이 깨지므로 함수 형태로 바꿨다).
+- 역할은 `member`·`tenant_admin`·`cm_operator`·`system` 네 가지다. `system`은 **테넌트로 한정하면 그 테넌트만**, 테넌트 없이 쓰면 전 테넌트 배치(공식 문서 확인 등)로 동작한다. 판정 함수 `app_row_visible`·`app_can_write_meta`는 마이그레이션 `b1_tenancy`에 있고, `app_set_policies`로 새 테이블의 분류를 건다. 각 테이블의 분류는 `src/lib/tenancy/classes.ts`.
+- 세션의 테넌트를 `tenant_id` 기본값(`app_tenant_id()`)으로 삼아, 테넌트 세션이 `tenant_id`를 빠뜨려도 자기 테넌트로 들어가고 운영자(테넌트 없음)는 공용(NULL)이 된다.
+- 앱 역할 `claude_nav_app`은 슈퍼유저·BYPASSRLS가 아니고 소유자도 아니다. 마이그레이션은 별도 역할·`npm run db:migrate`로만 실행한다. 원시 Prisma 클라이언트 import는 ESLint가 막는다.
+- 검증: 자동 교차 테넌트 테스트 17건(모든 테이블 열거·분류·정책, 읽기·쓰기·교차 삭제, P2 트리거)을 변이 테스트로 확인했다(정책 개방·RLS 해제·BYPASSRLS 부여 시 각각 실패). 빈 DB 마이그레이션 드라이런 통과(정책 104개, 드리프트 없음).
+- **남은 갭**: `requestContext()`는 아직 세션 없이 운영자를 돌려준다(B2에서 세션 검증으로 교체, 게이트 G1). 그 전에는 서버 배포 금지.

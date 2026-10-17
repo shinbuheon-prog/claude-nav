@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { OPERATOR } from "../operator";
 import { parseFile, importQaMarkdown, SUPPORTED } from "./parse";
 import { decomposePages } from "../ai/decompose";
@@ -28,37 +28,37 @@ export async function registerAndParse(absPath: string) {
   const dest = path.join(uploadsDir(), `${Date.now()}_${path.basename(absPath)}`);
   fs.copyFileSync(absPath, dest);
 
-  const asset = await prisma.asset.create({
+  const asset = await db.asset.create({
     data: { s3Key: dest, filename: path.basename(absPath), kind: ext, uploadedBy: OPERATOR, status: "uploaded" },
   });
   try {
     const doc = await parseFile(dest);
-    await prisma.$transaction([
-      prisma.assetPage.createMany({
+    await db.$transaction(async (tx) => {
+      await tx.assetPage.createMany({
         data: doc.pages.map((p) => ({ assetId: asset.id, pageNo: p.page_no, title: p.title || null, text: p.text })),
-      }),
-      prisma.asset.update({
+      });
+      await tx.asset.update({
         where: { id: asset.id },
         data: { pageCount: doc.page_count, docDate: doc.doc_date ? new Date(doc.doc_date) : null, status: "parsed" },
-      }),
-    ]);
+      });
+    });
     return { assetId: asset.id, pages: doc.page_count };
   } catch (e) {
-    await prisma.asset.update({ where: { id: asset.id }, data: { status: "failed", error: String(e) } });
+    await db.asset.update({ where: { id: asset.id }, data: { status: "failed", error: String(e) } });
     throw e;
   }
 }
 
 /** 2단계: Asset 페이지 → Q&A 후보 (Silver). AI 키가 필요하다. */
 export async function decomposeAsset(assetId: string) {
-  const asset = await prisma.asset.findUniqueOrThrow({ where: { id: assetId }, include: { pages: { orderBy: { pageNo: "asc" } } } });
+  const asset = await db.asset.findUniqueOrThrow({ where: { id: assetId }, include: { pages: { orderBy: { pageNo: "asc" } } } });
   const maxTokens = Number(process.env.MAX_INPUT_TOKENS_PER_FILE ?? 200000);
   const r = await decomposePages(
     asset.pages.map((p) => ({ page_no: p.pageNo, title: p.title ?? "", text: p.text })),
     { filename: asset.filename, maxInputTokens: maxTokens },
   );
   if (r.drafts.length) {
-    await prisma.qaCandidate.createMany({
+    await db.qaCandidate.createMany({
       data: r.drafts.map((d) => ({
         assetId,
         pageNo: d.source_page,
@@ -73,7 +73,7 @@ export async function decomposeAsset(assetId: string) {
       })),
     });
   }
-  await prisma.asset.update({ where: { id: assetId }, data: { status: "decomposed" } });
+  await db.asset.update({ where: { id: assetId }, data: { status: "decomposed" } });
   return r;
 }
 
@@ -82,7 +82,7 @@ export async function importQa76(absPath: string) {
   const doc = await importQaMarkdown(absPath);
   const dest = path.join(uploadsDir(), `${Date.now()}_${path.basename(absPath)}`);
   fs.copyFileSync(absPath, dest);
-  const asset = await prisma.asset.create({
+  const asset = await db.asset.create({
     data: {
       s3Key: dest,
       filename: path.basename(absPath),
@@ -93,7 +93,7 @@ export async function importQa76(absPath: string) {
       docDate: new Date(doc.doc_date),
     },
   });
-  await prisma.assetPage.createMany({
+  await db.assetPage.createMany({
     data: Array.from(new Set(doc.items.map((i) => i.chapter))).map((ch) => ({
       assetId: asset.id,
       pageNo: ch,
@@ -101,7 +101,7 @@ export async function importQa76(absPath: string) {
       text: doc.items.filter((i) => i.chapter === ch).map((i) => `Q${i.q_nums.join(",")} ${i.verdict} ${i.answer}`).join("\n"),
     })),
   });
-  await prisma.qaCandidate.createMany({
+  await db.qaCandidate.createMany({
     data: doc.items.map((i) => {
       // Silver 정제: 내부 작업 문서 표기(덱 05장, 운영 p10 …)를 걷어내고, 원문과 제거한 토큰은 meta에 남긴다 (2026-10-17)
       const rawAnswer = i.answer + (i.notes.length ? `\n\n(${i.notes.join("; ")})` : "");

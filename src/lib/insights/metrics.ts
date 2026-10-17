@@ -1,4 +1,4 @@
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { pendingByContent } from "../docs/reconfirm";
 import { contentTier, freshness, type Tier } from "../trust";
 
@@ -77,11 +77,11 @@ export async function computeLive(now = new Date()): Promise<Live> {
   const since7 = new Date(now.getTime() - 7 * 86_400_000);
 
   // Gold
-  const gold = await prisma.content.findMany({
+  const gold = await db.content.findMany({
     where: { status: "published", type: "faq" },
     select: { id: true, title: true, category: true, officialRefs: true, validFrom: true, verifiedAt: true, sourceAssetId: true, publishedAt: true },
   });
-  const kinds = new Map((await prisma.asset.findMany({ where: { id: { in: gold.map((g) => g.sourceAssetId).filter(Boolean) as string[] } }, select: { id: true, kind: true } })).map((a) => [a.id, a.kind]));
+  const kinds = new Map((await db.asset.findMany({ where: { id: { in: gold.map((g) => g.sourceAssetId).filter(Boolean) as string[] } }, select: { id: true, kind: true } })).map((a) => [a.id, a.kind]));
   const pending = await pendingByContent(gold.map((g) => g.id));
   const tiers: Record<Tier, number> = { A: 0, B: 0, C: 0 };
   const goldByCategory: Record<string, number> = {};
@@ -98,7 +98,7 @@ export async function computeLive(now = new Date()): Promise<Live> {
   const reconfirmPending = [...pending.values()].filter((n) => n > 0).length;
 
   // 장(카테고리)별 커버리지: 76문항 매핑 문서에서 들어온 후보의 원 문항 번호 기준
-  const cands = await prisma.qaCandidate.findMany({ select: { category: true, status: true, meta: true, contentId: true } });
+  const cands = await db.qaCandidate.findMany({ select: { category: true, status: true, meta: true, contentId: true } });
   const goldIds = new Set(gold.map((g) => g.id));
   const chapterNums: Record<string, { all: Set<number>; covered: Set<number> }> = {};
   for (const c of cands) {
@@ -113,10 +113,10 @@ export async function computeLive(now = new Date()): Promise<Live> {
   const chapter: Raw["chapter"] = Object.fromEntries(Object.entries(chapterNums).map(([k, v]) => [k, { total: v.all.size, covered: v.covered.size }]));
 
   // 문의
-  const inqs = await prisma.inquiry.findMany({ where: { createdAt: { gte: since30 } }, select: { stage: true, verdict: true, citations: true, cacheKey: true, question: true } });
+  const inqs = await db.inquiry.findMany({ where: { createdAt: { gte: since30 } }, select: { stage: true, verdict: true, citations: true, cacheKey: true, question: true } });
   const inquiries30 = inqs.length;
   const provided30 = inqs.filter((i) => isAnsweredStage(i.stage)).length;
-  const verdictAll = await prisma.inquiry.groupBy({ by: ["verdict"], where: { verdict: { not: null } }, _count: { _all: true } });
+  const verdictAll = await db.inquiry.groupBy({ by: ["verdict"], where: { verdict: { not: null } }, _count: { _all: true } });
   const vc = (v: string) => verdictAll.find((x) => x.verdict === v)?._count._all ?? 0;
 
   const goldTitle = new Map(gold.map((g) => [g.id, g.title]));
@@ -133,7 +133,7 @@ export async function computeLive(now = new Date()): Promise<Live> {
   const topCited = [...citedCount.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([contentId, count]) => ({ contentId, title: goldTitle.get(contentId) ?? "(폐기·변경된 FAQ)", count }));
 
   // 미해결 (전체 기간): 같은 질문(정규화 키)끼리 묶고, 전환율은 해소 이력으로 계산
-  const unresolved = await prisma.inquiry.findMany({ where: { stage: { in: ["unanswerable", "error"] } }, select: { question: true, cacheKey: true, resolution: true } });
+  const unresolved = await db.inquiry.findMany({ where: { stage: { in: ["unanswerable", "error"] } }, select: { question: true, cacheKey: true, resolution: true } });
   const groups = new Map<string, { question: string; count: number }>();
   for (const u of unresolved) {
     const k = questionKey(u.cacheKey, u.question);
@@ -143,7 +143,7 @@ export async function computeLive(now = new Date()): Promise<Live> {
   }
   const topUnresolved = [...groups.values()].sort((a, b) => b.count - a.count).slice(0, 10);
   const toCand = unresolved.map((u) => u.resolution as { action?: string; targetId?: string } | null).filter((r) => r?.action === "to_candidate" && r.targetId);
-  const candStatus = new Map((await prisma.qaCandidate.findMany({ where: { id: { in: toCand.map((r) => r!.targetId!) } }, select: { id: true, status: true } })).map((c) => [c.id, c.status]));
+  const candStatus = new Map((await db.qaCandidate.findMany({ where: { id: { in: toCand.map((r) => r!.targetId!) } }, select: { id: true, status: true } })).map((c) => [c.id, c.status]));
   let converted = 0, candidatePending = 0;
   for (const u of unresolved) {
     const r = u.resolution as { action?: string; targetId?: string } | null;
@@ -156,7 +156,7 @@ export async function computeLive(now = new Date()): Promise<Live> {
   }
 
   // 공식 커버리지: 마지막 스냅샷 값 (RV-50·52)
-  const recent = await prisma.insightSnapshot.findMany({ orderBy: { day: "desc" }, take: 60 });
+  const recent = await db.insightSnapshot.findMany({ orderBy: { day: "desc" }, take: 60 });
   const lastOfficial = recent.find((r) => typeof (r.metrics as Partial<Raw>).officialDenominator === "number") ?? null;
   const om = (lastOfficial?.metrics ?? {}) as Partial<Raw>;
 

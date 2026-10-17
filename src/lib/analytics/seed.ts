@@ -1,4 +1,4 @@
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { collectTenant } from "./collect";
 import { createMockFetch } from "./mock";
 
@@ -9,24 +9,24 @@ import { createMockFetch } from "./mock";
 export const DEMO_NAME = "시연 테넌트 (가상 데이터)";
 
 export async function seedDemo(now = new Date()) {
-  let t = await prisma.tenant.findFirst({ where: { name: DEMO_NAME } });
-  if (!t) t = await prisma.tenant.create({ data: { name: DEMO_NAME, planTier: "growth", seatCount: 50, claudePlan: "enterprise" } });
+  let t = await db.tenant.findFirst({ where: { name: DEMO_NAME } });
+  if (!t) t = await db.tenant.create({ data: { name: DEMO_NAME, planTier: "growth", seatCount: 50, claudePlan: "enterprise" } });
   const report = await collectTenant(t.id, { now, source: "seed", fetchImpl: createMockFetch({ now, lagDays: 2 }), maxRpm: 0 });
   return { tenantId: t.id, report };
 }
 
 /** 시연 테넌트와 거기 딸린 수집 데이터를 모두 지운다. 다른 테넌트는 건드리지 않는다. */
 export async function cleanDemo() {
-  const ts = await prisma.tenant.findMany({ where: { name: DEMO_NAME }, select: { id: true } });
+  const ts = await db.tenant.findMany({ where: { name: DEMO_NAME }, select: { id: true } });
   for (const { id } of ts) {
-    await prisma.analyticsKey.deleteMany({ where: { tenantId: id } });
-    await prisma.analyticsDailySummary.deleteMany({ where: { tenantId: id } });
-    await prisma.analyticsUserSpend.deleteMany({ where: { tenantId: id } });
-    await prisma.analyticsAdoption.deleteMany({ where: { tenantId: id } });
-    await prisma.analyticsGroupName.deleteMany({ where: { tenantId: id } });
-    await prisma.usageUpload.deleteMany({ where: { tenantId: id } }); // usage_rows는 cascade
-    await prisma.auditEvent.deleteMany({ where: { tenantId: id } });
-    await prisma.tenant.delete({ where: { id } }); // analytics_raw는 cascade
+    await db.analyticsKey.deleteMany({ where: { tenantId: id } });
+    await db.analyticsDailySummary.deleteMany({ where: { tenantId: id } });
+    await db.analyticsUserSpend.deleteMany({ where: { tenantId: id } });
+    await db.analyticsAdoption.deleteMany({ where: { tenantId: id } });
+    await db.analyticsGroupName.deleteMany({ where: { tenantId: id } });
+    await db.usageUpload.deleteMany({ where: { tenantId: id } }); // usage_rows는 cascade
+    await db.auditEvent.deleteMany({ where: { tenantId: id } });
+    await db.tenant.delete({ where: { id } }); // analytics_raw는 cascade
   }
   return ts.length;
 }

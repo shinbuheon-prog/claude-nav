@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { prisma } from "../db";
+import { db } from "../tenancy";
 
 const run = promisify(execFile);
 
@@ -18,7 +18,7 @@ export async function importOfficialIndex(absPath: string) {
   fs.rmSync(out, { force: true });
   let n = 0;
   for (const it of doc.items) {
-    await prisma.officialDoc.upsert({
+    await db.officialDoc.upsert({
       where: { url: it.url },
       update: { code: it.code, title: it.title, relatedQ: it.related_q, tier: it.tier },
       create: { code: it.code, title: it.title, url: it.url, relatedQ: it.related_q, tier: it.tier },
@@ -56,6 +56,6 @@ export async function resolveOfficialRefs(storedQuestion: string, chapter: numbe
   const m = (meta ?? {}) as { qNums?: unknown };
   const qNums = Array.isArray(m.qNums) && m.qNums.every((n) => Number.isInteger(n)) ? (m.qNums as number[]) : parseQNums(storedQuestion);
   if (!qNums.length) return [];
-  const index = await prisma.officialDoc.findMany({ where: { code: { not: null } }, select: { code: true, relatedQ: true } });
+  const index = await db.officialDoc.findMany({ where: { code: { not: null } }, select: { code: true, relatedQ: true } });
   return codesForQuestion(qNums, chapter, index.map((d) => ({ code: d.code!, relatedQ: d.relatedQ })));
 }

@@ -116,7 +116,7 @@ model AnalyticsKey {
 
 model Content {
   id              String        @id @default(uuid()) @db.Uuid
-  tenantId        String?       @map("tenant_id") @db.Uuid // NULL = 공용(당사 검수)
+  tenantId        String?       @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid // NULL = 공용(당사 검수)
   type            ContentType
   title           String
   bodyMd          String        @map("body_md")
@@ -164,7 +164,7 @@ model ContentEmbedding {
 
 model Asset {
   id         String    @id @default(uuid()) @db.Uuid
-  tenantId   String?   @map("tenant_id") @db.Uuid
+  tenantId   String?   @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid
   s3Key      String    @map("s3_key")
   filename   String
   kind       String // pdf | pptx | docx | md | txt | csv
@@ -210,6 +210,7 @@ model QaCandidate {
   audience         String          @default("both")
   appliesTo        String[]        @default([]) @map("applies_to")
   meta             Json? // {qNums:[..], chapter, verdict, originalLabel, draftBy:"claude"|null, reviewNote} — 76문항 출처 번호 보존 (F1-33)
+  tenantId         String?         @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid // 출처 자산의 테넌트(NULL = 공용·운영자). RLS 분류 A (ADR-005)
   status           CandidateStatus @default(pending)
   mergedIntoId     String?         @map("merged_into_id") @db.Uuid // R2-14 병합 시 대상 content
   contentId        String?         @map("content_id") @db.Uuid // 승인 시 생성된 content
@@ -220,6 +221,7 @@ model QaCandidate {
   asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
 
   @@index([status])
+  @@index([tenantId])
   @@map("qa_candidates")
 }
 
@@ -284,6 +286,7 @@ model OfficialDocChange {
 model ContentReconfirm {
   id        String    @id @default(uuid()) @db.Uuid
   contentId String    @map("content_id") @db.Uuid
+  tenantId  String?   @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid // 대상 FAQ의 테넌트(NULL = 공용). RLS 분류 A
   changeId  String    @map("change_id") @db.Uuid
   status    String    @default("pending") // pending | cleared | superseded
   clearedBy String?   @map("cleared_by")
@@ -296,6 +299,7 @@ model ContentReconfirm {
 
   @@unique([contentId, changeId])
   @@index([status])
+  @@index([tenantId])
   @@map("content_reconfirm")
 }
 
@@ -336,7 +340,7 @@ model OfficialDocEmbedding {
 /// F1 문의창구 · F5 FAQ 미해결 질문
 model Inquiry {
   id          String        @id @default(uuid()) @db.Uuid
-  tenantId    String?       @map("tenant_id") @db.Uuid // v0: NULL (공용·단일 운영자)
+  tenantId    String?       @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid // v0: NULL (공용·단일 운영자)
   userId      String?       @map("user_id") @db.Uuid // v0: NULL
   question    String
   cacheKey    String?       @map("cache_key") // F1-30 정규화 해시
@@ -382,6 +386,7 @@ model UsageUpload {
 model UsageRow {
   id            BigInt   @id @default(autoincrement())
   uploadId      String   @map("upload_id") @db.Uuid
+  tenantId      String   @map("tenant_id") @db.Uuid // 업로드의 테넌트. RLS 분류 B (조인 없이 정책을 걸기 위해)
   date          DateTime @db.Date
   userEmail     String?  @map("user_email")
   dept          String?
@@ -398,6 +403,7 @@ model UsageRow {
   upload UsageUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
 
   @@index([uploadId, date])
+  @@index([tenantId, date])
   @@map("usage_rows")
 }
 
@@ -417,7 +423,7 @@ model Promotion {
 
 model AuditEvent {
   id         BigInt   @id @default(autoincrement())
-  tenantId   String?  @map("tenant_id") @db.Uuid
+  tenantId   String?  @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid
   actorId    String?  @map("actor_id") @db.Uuid
   action     String
   targetType String   @map("target_type")

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
+import { db, definePage } from "@/lib/tenancy";
 import { budgetStatus, hasApiKey, MODELS } from "@/lib/ai/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -8,13 +8,13 @@ import { pendingReconfirmCount } from "@/lib/docs/reconfirm";
 export const dynamic = "force-dynamic";
 
 
-export default async function Home() {
+async function HomeImpl() {
   const [assets, pending, accepted, rejected, published, reconfirm] = await Promise.all([
-    prisma.asset.count(),
-    prisma.qaCandidate.count({ where: { status: "pending" } }),
-    prisma.qaCandidate.count({ where: { status: "accepted" } }),
-    prisma.qaCandidate.count({ where: { status: "rejected" } }),
-    prisma.content.count({ where: { status: "published" } }),
+    db.asset.count(),
+    db.qaCandidate.count({ where: { status: "pending" } }),
+    db.qaCandidate.count({ where: { status: "accepted" } }),
+    db.qaCandidate.count({ where: { status: "rejected" } }),
+    db.content.count({ where: { status: "published" } }),
     pendingReconfirmCount(),
   ]);
   const b = budgetStatus();
@@ -72,3 +72,5 @@ export default async function Home() {
     </div>
   );
 }
+
+export default definePage(HomeImpl);

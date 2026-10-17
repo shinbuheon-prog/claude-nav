@@ -4,9 +4,11 @@
 PostgreSQL 하나에 테넌트 데이터·콘텐츠·벡터를 둔다. RLS로 격리하고 Prisma로 마이그레이션한다. 격리 방식은 [ADR-005](adr/005-테넌트-컨텍스트-강제-withTenant와-RLS.md), 배포·변경 규칙은 [DEPLOY.md](DEPLOY.md).
 
 ## Current State (2026-10-17, 실측)
-- Prisma 스키마 26개 모델, 마이그레이션 5개(`init_v0` · `f1_inquiries_official` · `candidate_meta` · `a_bundle` · `f3_analytics`). 로컬 Docker `claude-nav-db`(포트 15432).
-- **RLS는 6개 테이블(`contents`·`assets`·`inquiries`·`usage_uploads`·`audit_events`·`users`)에만** 있고 `prisma/sql/rls.sql`을 수동 적용한다. 연결 문자열이 `app.role=cm_operator`로 고정이라 격리는 사실상 꺼져 있다. → B1에서 해결(아래 "목표").
-- `published` 전환은 DB 트리거 `guard_publish()`가 사람 역할만 허용(P2). 이 트리거는 마이그레이션 밖(`rls.sql`)에 있다.
+- Prisma 스키마 26개 모델, 마이그레이션 6개(`init_v0` · `f1_inquiries_official` · `candidate_meta` · `a_bundle` · `f3_analytics` · **`b1_tenancy`**). 로컬 Docker `claude-nav-db`(포트 15432).
+- **B1 완료(2026-10-18)**: 26개 테이블 **모두**에 RLS(FORCE)와 정책 4개(조회·삽입·수정·삭제)가 있고, 정책·판정 함수·`guard_publish` 트리거가 마이그레이션 `b1_tenancy`에 들어 있다(`prisma/sql/rls.sql`은 대체됨). 앱은 RLS를 우회할 수 없는 역할 `claude_nav_app`(`prisma/sql/roles.sql`)으로 연결하고, 마이그레이션은 `npm run db:migrate`(`MIGRATION_DATABASE_URL`, 테이블 소유자)로만 실행한다. 연결 문자열에 `app.role`을 넣지 않는다.
+- 모든 DB 접근은 `src/lib/tenancy`의 `db`·`runAs`를 거친다(컨텍스트 없으면 오류). 원시 Prisma 클라이언트 import는 ESLint가 막는다. 자동 교차 테넌트 테스트 17개가 모든 테이블의 분류·정책과 읽기·쓰기·교차 삭제를 검증한다(`tests/tenancy.db.test.ts`).
+- `published` 전환은 DB 트리거 `guard_publish()`가 사람 역할만 허용(P2).
+- 남은 것: `jobs`·`ai_usage_daily`·`tenant_entitlements`·`model_prices`·`mask_entities`·`data_exports` 테이블(아래 "새로 만들 테이블")은 B3~B6에서 만든다.
 
 ## Schema Overview (현재)
 | 영역 | 테이블 | 메모 |

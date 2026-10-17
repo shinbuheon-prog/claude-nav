@@ -9,8 +9,8 @@
 
 ## 기반 공사 (v1 전 필수, 순서 고정) — [ARCHITECTURE.md](ARCHITECTURE.md) §8
 각 단계는 grill-spec 없이 ADR 결정대로 구현하고, 단계마다 테스트와 `PROGRESS.md` 갱신. AWS 없이 끝나는 단계는 B0~B6.
-- [ ] B0 `npm run verify`(lint·타입·단위·DB 통합·빌드·audit) + 문서 정합성 (G8 일부)
-- [ ] **B1 테넌트 컨텍스트**: DB 역할 분리, `withTenant`, 전 호출부 이전, 린트 금지 규칙, 모든 테이블 `tenant_id`·정책 마이그레이션, 자동 교차 테넌트 테스트 (**G3, 최우선**)
+- [x] B0 `npm run verify`(lint·타입·단위·DB 통합·빌드·운영 의존성 audit) + 문서 정합성 (G8 일부) — 2026-10-18
+- [x] **B1 테넌트 컨텍스트**(2026-10-18 완료): DB 역할 분리, `withTenant`, 전 호출부 이전, 린트 금지 규칙, 모든 테이블 `tenant_id`·정책 마이그레이션, 자동 교차 테넌트 테스트 (**G3, 최우선**)
 - [ ] B2 인증 계층: `requireSession`·`defineAction`, 인증 공급자 어댑터(dev·Cognito), 모든 action·page 게이트와 검사 테스트, 로컬 경로 입력 개발 전용화 (G1·G2)
 - [ ] B3 작업 큐: `jobs` 테이블·작업자 진입점, 문서 확인·Analytics 수집·파싱·AI 분해를 작업으로 이전 (G4 일부)
 - [ ] B4 AI 제공자 인터페이스 + `ai_usage_daily` 계량·테넌트 상한, 전역 파일 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 (G9, DN-4)

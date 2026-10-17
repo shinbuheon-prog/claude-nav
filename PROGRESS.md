@@ -38,13 +38,15 @@ Last updated: 2026-10-16
 
 - [x] 2026-10-17 유료 배포·운영 사전 점검과 아키텍처 확정: `docs/PRODUCTION_READINESS.md`(구현 난점 17·운영 위험 13·사업/법무 위험 8, 게이트 G1~G12), grill-spec 라운드 Q87~Q98 채택, ADR 12건(`docs/adr/`), `ARCHITECTURE`·`DEPLOY`·`DB`·`AUTH`·`API`·`TEST`·`BILLING` 재작성, `RUNBOOK`(10종 뼈대)·`SECURITY`(초안) 신설, `ROADMAP`에 기반 공사 B0~B8 삽입, PRD §5·§7·§9 정합, `CLAUDE.md`에 운영 규칙 5개 추가. **핵심 발견**: 현재 코드는 무인증·격리 꺼짐(`cm_operator` 고정 연결)·로컬 파일/Python 의존·로그 0건이라 서버 배포 불가. 다음 구현 작업 = **B1 테넌트 컨텍스트**(G3). 열린 항목: DN-1 법무 검토 경로, DN-2 부 담당자, DN-3 스테이징 AWS 계정·리전, DN-4 Bedrock 접근 권한
 
+- [x] 2026-10-18 **B1 테넌트 컨텍스트 완료(게이트 G3)**: `src/lib/tenancy`(`db`·`runAs`·`defineAction`·`definePage`, 컨텍스트 없으면 오류), 마이그레이션 `b1_tenancy`(26개 테이블 전부 RLS FORCE·정책 104개·판정 함수·`guard_publish`, `usage_rows`·`qa_candidates`·`content_reconfirm`에 `tenant_id`, 세션 테넌트를 기본값으로), 앱 DB 역할 `claude_nav_app`(RLS 비우회·비소유자, `prisma/sql/roles.sql`)과 `npm run db:migrate`(소유자 역할), 호출부 전체 이전(액션 22개·페이지 8개·라이브러리·스크립트), 원시 클라이언트 import ESLint 금지, **자동 교차 테넌트 테스트 17건**(변이 테스트로 검출력 확인), 빈 DB 마이그레이션 드라이런 통과. 부수 변경: `npm run verify` 한 줄 게이트(운영 의존성 audit 0건 — `shadcn`을 devDependencies로 이동, 개발 의존성 high 12건은 보고만), 개발 스크립트 4개를 tsx로 전환, 린트가 `.claude/**` 복사본을 훑던 문제 제외, 재확인 해소 후 캐시 수정. **단위 138·DB 44건 통과.** 남은 갭: `requestContext()`가 아직 세션 없이 운영자를 반환(B2에서 교체, G1) — 그 전에는 서버 배포 금지. 다음: **B2 인증 계층**
+
 ## 메모
 - **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.
 
 - [x] 2026-10-16 grill-me·grilling 설치(mattpocock/skills, skills-lock.json 기록). grill-with-docs·domain-modeling은 보류 — F2 착수 전에 용어집·ADR 세션용으로 재논의 (PRD의 "승격"·"자산" 용어 충돌이 근거)
 
 ## 대기 중
-- [ ] **기반 공사 B0~B8**(`docs/ROADMAP.md`, `docs/ARCHITECTURE.md` §8): B1 테넌트 컨텍스트(최우선) → B2 인증 → B3 작업 큐 → B4 AI 제공자·계량 → B5 저장소·비밀 추상화 → B6 관측성·보존 → B7 IaC·파이프라인 → B8 운영 준비
+- [ ] **기반 공사 B0~B8**(`docs/ROADMAP.md`, `docs/ARCHITECTURE.md` §8): ~~B0·B1 완료(2026-10-18)~~ → B2 인증 → B3 작업 큐 → B4 AI 제공자·계량 → B5 저장소·비밀 추상화 → B6 관측성·보존 → B7 IaC·파이프라인 → B8 운영 준비
 - [ ] 사람이 정할 것: DN-1 법무 검토 경로, DN-2 부 담당자, DN-3 스테이징 AWS 계정·리전, DN-4 Bedrock 접근 권한
 - [ ] 작업 스케줄러 등록(QUICK_REF의 명령, 사용자 몫) — 등록 전에는 `npm run docs:check`를 수동 실행
 - [ ] F3: 첫 실키 수집 때 검증할 것 — 400 오류 문구(최신 가능일 추출), `amount`·`list_amount` 의미, 사용자 응답에 활동 0 시트 보유자 포함 여부(미사용자 명단), 응답 필드 누락·형식 차이. 파일럿 고객사 Primary owner의 키 발급 필요

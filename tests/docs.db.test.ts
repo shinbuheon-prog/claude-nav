@@ -1,6 +1,6 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prisma } from "../src/lib/db";
+import { __setTestContext, closeDb, ctxOperator, db } from "../src/lib/tenancy";
 import { checkOfficialDocs, KEEP_BODIES, MAX_FAILS } from "../src/lib/docs/check";
 import { ask } from "../src/lib/ask/ask";
 import { clearReconfirms, listReconfirmGroups, pendingByContent, startRevision } from "../src/lib/docs/reconfirm";
@@ -29,38 +29,41 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
   const startedAt = new Date(); // 이 실행이 남긴 docs.check 감사 기록만 지운다
 
   async function cleanup() {
-    const doc = await prisma.officialDoc.findUnique({ where: { url: URL_ } });
-    const assets = await prisma.asset.findMany({ where: { filename: { startsWith: TAG } }, select: { id: true } });
+    await db.inquiry.deleteMany({ where: { question: "테스트 한도는 얼마인가요?" } }); // 앞선 실행이 중단되며 남긴 문의
+    const doc = await db.officialDoc.findUnique({ where: { url: URL_ } });
+    const assets = await db.asset.findMany({ where: { filename: { startsWith: TAG } }, select: { id: true } });
     const aids = assets.map((a) => a.id);
-    const contents = await prisma.content.findMany({ where: { OR: [{ sourceAssetId: { in: aids } }, { officialRefs: { has: CODE } }] }, select: { id: true } });
+    const contents = await db.content.findMany({ where: { OR: [{ sourceAssetId: { in: aids } }, { officialRefs: { has: CODE } }] }, select: { id: true } });
     const cids = contents.map((c) => c.id);
-    await prisma.auditEvent.deleteMany({ where: { OR: [{ targetId: { in: [...cids, ...(doc ? [doc.id] : [])] } }, { action: "docs.check", at: { gte: startedAt } }] } });
-    await prisma.content.deleteMany({ where: { id: { in: cids } } }); // content_reconfirm은 cascade
-    await prisma.asset.deleteMany({ where: { id: { in: aids } } });
-    if (doc) await prisma.officialDoc.delete({ where: { id: doc.id } }); // 스냅샷·변경 이벤트는 cascade
+    await db.auditEvent.deleteMany({ where: { OR: [{ targetId: { in: [...cids, ...(doc ? [doc.id] : [])] } }, { action: "docs.check", at: { gte: startedAt } }] } });
+    await db.content.deleteMany({ where: { id: { in: cids } } }); // content_reconfirm은 cascade
+    await db.asset.deleteMany({ where: { id: { in: aids } } });
+    if (doc) await db.officialDoc.delete({ where: { id: doc.id } }); // 스냅샷·변경 이벤트는 cascade
   }
 
   beforeAll(async () => {
+    __setTestContext(ctxOperator()); // 앱 DB 역할은 RLS를 우회할 수 없으므로 운영자 컨텍스트로 준비·정리한다
     process.env.MASK_ENTITIES_FILE = path.resolve(__dirname, "fixtures/mask-entities.txt");
     await cleanup();
-    assetId = (await prisma.asset.create({ data: { s3Key: "", filename: `${TAG}.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
-    docId = (await prisma.officialDoc.create({ data: { code: CODE, title: "테스트 문서", url: URL_, relatedQ: [], tier: "verified" } })).id;
+    assetId = (await db.asset.create({ data: { s3Key: "", filename: `${TAG}.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
+    docId = (await db.officialDoc.create({ data: { code: CODE, title: "테스트 문서", url: URL_, relatedQ: [], tier: "verified" } })).id;
     contentId = (
-      await prisma.content.create({
+      await db.content.create({
         data: { type: "faq", title: "테스트 한도는 얼마인가요?", bodyMd: "입력 $3, 출력 $15입니다.", category: "과금", status: "published", scope: "tenant", tags: [], officialRefs: [CODE], sourceAssetId: assetId, publishedAt: new Date(), validFrom: new Date("2026-09-29") },
       })
     ).id;
   });
   afterAll(async () => {
     await cleanup();
-    await prisma.$disconnect();
+    __setTestContext(null);
+    await closeDb();
   });
 
   it("첫 수집은 기준선이고 재확인을 만들지 않는다", async () => {
     const r = await run();
     expect(r.baselines).toEqual([CODE]);
     expect(r.changed).toHaveLength(0);
-    const snaps = await prisma.officialDocSnapshot.findMany({ where: { docId } });
+    const snaps = await db.officialDocSnapshot.findMany({ where: { docId } });
     expect(snaps).toHaveLength(1);
     expect(snaps[0].isBaseline).toBe(true);
     expect((await pendingByContent([contentId])).size).toBe(0);
@@ -69,7 +72,7 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
   it("같은 본문이면 변경 없음", async () => {
     const r = await run();
     expect(r.unchanged).toBe(1);
-    expect(await prisma.officialDocChange.count({ where: { docId } })).toBe(0);
+    expect(await db.officialDocChange.count({ where: { docId } })).toBe(0);
   });
 
   it("본문이 바뀌면 변경 이벤트와 FAQ별 재확인 행이 생기고, 게시는 유지된다", async () => {
@@ -77,20 +80,20 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
     const r = await run();
     expect(r.changed).toHaveLength(1);
     expect(r.changed[0]).toMatchObject({ code: CODE, addedLines: 1, removedLines: 1, affectedContents: 1 });
-    const ch = await prisma.officialDocChange.findFirstOrThrow({ where: { docId } });
+    const ch = await db.officialDocChange.findFirstOrThrow({ where: { docId } });
     expect(ch.numberChanges).toEqual({ added: ["$4"], removed: ["$3"] });
     expect(ch.diffText).toContain("- 입력 $3");
     expect((await pendingByContent([contentId])).get(contentId)).toBe(1);
-    expect((await prisma.content.findUniqueOrThrow({ where: { id: contentId } })).status).toBe("published");
+    expect((await db.content.findUniqueOrThrow({ where: { id: contentId } })).status).toBe("published");
     const groups = await listReconfirmGroups();
     expect(groups.find((g) => g.docCode === CODE)?.contents.map((c) => c.contentId)).toEqual([contentId]);
   });
 
   it("영향 없음으로 해소하면 verified_at만 갱신하고 valid_from은 그대로 둔다", async () => {
-    const rc = await prisma.contentReconfirm.findFirstOrThrow({ where: { contentId, status: "pending" } });
+    const rc = await db.contentReconfirm.findFirstOrThrow({ where: { contentId, status: "pending" } });
     const r = await clearReconfirms([rc.id], "원문 확인: 영향 없음");
     expect(r).toEqual({ cleared: 1, verified: 1 });
-    const c = await prisma.content.findUniqueOrThrow({ where: { id: contentId } });
+    const c = await db.content.findUniqueOrThrow({ where: { id: contentId } });
     expect(c.verifiedAt).not.toBeNull();
     expect(c.validFrom?.toISOString().slice(0, 10)).toBe("2026-09-29");
     expect((await pendingByContent([contentId])).size).toBe(0);
@@ -111,14 +114,14 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
     const again = await ask(q); // 상태가 그대로면 캐시를 쓴다
     expect(again.stage).toBe("cached");
     expect(again.tier).toBe("B");
-    const rc = await prisma.contentReconfirm.findFirstOrThrow({ where: { contentId, status: "pending" } });
+    const rc = await db.contentReconfirm.findFirstOrThrow({ where: { contentId, status: "pending" } });
     await clearReconfirms([rc.id], "시연: 영향 없음");
     const cleared = await ask(q); // 상태가 바뀌었으니 캐시를 쓰지 않는다
     expect(cleared.stage).toBe("faq_direct");
     expect(cleared.tier).toBe("A");
     expect(cleared.notice).toContain("공식 문서 확인");
     expect(cleared.notice).not.toContain("재확인 중");
-    await prisma.inquiry.deleteMany({ where: { question: q } });
+    await db.inquiry.deleteMany({ where: { question: q } });
   });
 
   it("변경이 두 번 이어지면 둘 다 해소해야 마지막 확인일이 올라간다", async () => {
@@ -126,11 +129,11 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
     await run();
     body = "# 한도\n입력 $5\n출력 $20\n";
     await run();
-    const rows = await prisma.contentReconfirm.findMany({ where: { contentId, status: "pending" }, orderBy: { createdAt: "asc" } });
+    const rows = await db.contentReconfirm.findMany({ where: { contentId, status: "pending" }, orderBy: { createdAt: "asc" } });
     expect(rows).toHaveLength(2);
-    const before = (await prisma.content.findUniqueOrThrow({ where: { id: contentId } })).verifiedAt!;
+    const before = (await db.content.findUniqueOrThrow({ where: { id: contentId } })).verifiedAt!;
     expect(await clearReconfirms([rows[0].id])).toEqual({ cleared: 1, verified: 0 });
-    expect((await prisma.content.findUniqueOrThrow({ where: { id: contentId } })).verifiedAt!.getTime()).toBe(before.getTime());
+    expect((await db.content.findUniqueOrThrow({ where: { id: contentId } })).verifiedAt!.getTime()).toBe(before.getTime());
     expect(await clearReconfirms([rows[1].id])).toEqual({ cleared: 1, verified: 1 });
   });
 
@@ -139,7 +142,7 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
       body = `# 한도\n입력 $${v}\n출력 $20\n`;
       await run();
     }
-    const snaps = await prisma.officialDocSnapshot.findMany({ where: { docId }, orderBy: { fetchedAt: "desc" } });
+    const snaps = await db.officialDocSnapshot.findMany({ where: { docId }, orderBy: { fetchedAt: "desc" } });
     expect(snaps.length).toBeGreaterThan(KEEP_BODIES);
     expect(snaps.slice(0, KEEP_BODIES).every((s) => s.body !== null)).toBe(true);
     expect(snaps.slice(KEEP_BODIES).every((s) => s.body === null && s.contentHash.length === 64)).toBe(true);
@@ -149,16 +152,16 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
     const rev = await startRevision(contentId);
     expect(rev.created).toBe(true);
     expect((await startRevision(contentId)).created).toBe(false); // 중복 생성 없음
-    const cand = await prisma.qaCandidate.findUniqueOrThrow({ where: { id: rev.candidateId } });
+    const cand = await db.qaCandidate.findUniqueOrThrow({ where: { id: rev.candidateId } });
     expect(cand.question).toBe("테스트 한도는 얼마인가요?");
     const c = await approveCandidate(cand.id, { question: cand.question, answer: "입력 $8, 출력 $20입니다.", category: "과금", validFrom: null, maskConfirmed: true, validityConfirmed: false });
-    const old = await prisma.content.findUniqueOrThrow({ where: { id: contentId } });
+    const old = await db.content.findUniqueOrThrow({ where: { id: contentId } });
     expect(old.status).toBe("retired");
     expect(old.supersededBy).toBe(c.id);
     expect(old.bodyMd).toBe("입력 $3, 출력 $15입니다."); // 이전 판은 그대로
     expect(c.officialRefs).toEqual([CODE]); // 공식 근거를 이어받음
     expect(c.verifiedAt).not.toBeNull();
-    expect(await prisma.contentReconfirm.count({ where: { contentId, status: "pending" } })).toBe(0);
+    expect(await db.contentReconfirm.count({ where: { contentId, status: "pending" } })).toBe(0);
     contentId = c.id; // 이후 테스트는 개정본 기준
   });
 
@@ -175,11 +178,11 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
     status = 200;
     const forced = await run({ force: true });
     expect(forced.failed).toHaveLength(0);
-    expect((await prisma.officialDoc.findUniqueOrThrow({ where: { id: docId } })).failCount).toBe(0);
+    expect((await db.officialDoc.findUniqueOrThrow({ where: { id: docId } })).failCount).toBe(0);
   });
 
   it("고정 근거(watch=false)는 수집하지 않는다", async () => {
-    await prisma.officialDoc.update({ where: { id: docId }, data: { watch: false } });
+    await db.officialDoc.update({ where: { id: docId }, data: { watch: false } });
     const r = await run();
     expect(r.checked).toBe(0);
   });

@@ -1,6 +1,6 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prisma } from "../src/lib/db";
+import { __setTestContext, closeDb, ctxOperator, db, runAs, type TenantRole, type TxClient } from "../src/lib/tenancy";
 import { approveCandidate, bulkApprove } from "../src/lib/review/approval";
 import { PLACEHOLDER_QUESTION } from "../src/lib/review/gates";
 
@@ -14,13 +14,14 @@ const TAG = "__gate_test__";
 
 class Rollback extends Error {}
 /** 주어진 역할로 트랜잭션을 열어 fn을 실행하고 항상 롤백한다. fn이 던지는 오류는 그대로 전달한다. */
-async function inRole(role: string, fn: (tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0]) => Promise<void>) {
+async function inRole(role: TenantRole, fn: (tx: TxClient) => Promise<void>) {
   try {
-    await prisma.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe(`SET LOCAL app.role = '${role}'`);
-      await fn(tx);
-      throw new Rollback();
-    });
+    await runAs({ role, tenantId: null, actor: "test" }, () =>
+      db.$transaction(async (tx) => {
+        await fn(tx);
+        throw new Rollback();
+      }),
+    );
   } catch (e) {
     if (!(e instanceof Rollback)) throw e;
   }
@@ -33,36 +34,38 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
   let bulkAssetId = "";
 
   async function cleanup() {
-    const assets = await prisma.asset.findMany({ where: { filename: { startsWith: TAG } }, select: { id: true } });
+    const assets = await db.asset.findMany({ where: { filename: { startsWith: TAG } }, select: { id: true } });
     const ids = assets.map((a) => a.id);
     if (!ids.length) return;
-    const contents = await prisma.content.findMany({ where: { sourceAssetId: { in: ids } }, select: { id: true } });
+    const contents = await db.content.findMany({ where: { sourceAssetId: { in: ids } }, select: { id: true } });
     const cids = contents.map((c) => c.id);
-    if (cids.length) await prisma.auditEvent.deleteMany({ where: { targetId: { in: cids } } });
-    await prisma.content.deleteMany({ where: { sourceAssetId: { in: ids } } });
-    await prisma.asset.deleteMany({ where: { id: { in: ids } } }); // 페이지·후보는 cascade
+    if (cids.length) await db.auditEvent.deleteMany({ where: { targetId: { in: cids } } });
+    await db.content.deleteMany({ where: { sourceAssetId: { in: ids } } });
+    await db.asset.deleteMany({ where: { id: { in: ids } } }); // 페이지·후보는 cascade
   }
 
   // confidence 0.9: 일괄 승인 분류는 신뢰도 하한(0.8)을 요구한다. 단건 승인 테스트에는 영향이 없다.
   const cand = (aid: string, over: Record<string, unknown> = {}) =>
-    prisma.qaCandidate.create({ data: { assetId: aid, pageNo: 1, question: baseEdits.question, answer: baseEdits.answer, category: "보안", confidence: 0.9, appliesTo: ["enterprise"], ...over } });
-  const publishedFrom = (aid: string) => prisma.content.count({ where: { sourceAssetId: aid } });
+    db.qaCandidate.create({ data: { assetId: aid, pageNo: 1, question: baseEdits.question, answer: baseEdits.answer, category: "보안", confidence: 0.9, appliesTo: ["enterprise"], ...over } });
+  const publishedFrom = (aid: string) => db.content.count({ where: { sourceAssetId: aid } });
 
   beforeAll(async () => {
+    __setTestContext(ctxOperator()); // 앱 DB 역할은 RLS를 우회할 수 없으므로 운영자 컨텍스트로 준비·정리한다
     process.env.MASK_ENTITIES_FILE = path.resolve(__dirname, "fixtures/mask-entities.txt");
     await cleanup(); // 이전 실행이 중단되며 남긴 행
-    assetId = (await prisma.asset.create({ data: { s3Key: "", filename: `${TAG}_single.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
-    bulkAssetId = (await prisma.asset.create({ data: { s3Key: "", filename: `${TAG}_bulk.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
+    assetId = (await db.asset.create({ data: { s3Key: "", filename: `${TAG}_single.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
+    bulkAssetId = (await db.asset.create({ data: { s3Key: "", filename: `${TAG}_bulk.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
   });
   afterAll(async () => {
     await cleanup();
-    await prisma.$disconnect();
+    __setTestContext(null);
+    await closeDb();
   });
 
   it("마스킹 확인이 없으면 막고, 후보는 대기 상태로 남으며 Gold는 생기지 않는다", async () => {
     const c = await cand(assetId);
     await expect(approveCandidate(c.id, { ...baseEdits, maskConfirmed: false })).rejects.toThrow("마스킹 확인 체크가 필요합니다.");
-    expect((await prisma.qaCandidate.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("pending");
+    expect((await db.qaCandidate.findUniqueOrThrow({ where: { id: c.id } })).status).toBe("pending");
     expect(await publishedFrom(assetId)).toBe(0);
   });
 
@@ -89,10 +92,10 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
     expect(content.publishedBy).toBe("cm_operator");
     expect(content.validFrom?.toISOString().slice(0, 10)).toBe("2026-09-29"); // 문서 날짜가 기본값
     expect(content.sourceRefs).toEqual([{ assetId, pageNo: 3, filename: `${TAG}_single.md` }]);
-    const after = await prisma.qaCandidate.findUniqueOrThrow({ where: { id: c.id } });
+    const after = await db.qaCandidate.findUniqueOrThrow({ where: { id: c.id } });
     expect(after.status).toBe("accepted");
     expect(after.contentId).toBe(content.id);
-    expect(await prisma.auditEvent.count({ where: { action: "candidate.approve", targetId: content.id } })).toBe(1);
+    expect(await db.auditEvent.count({ where: { action: "candidate.approve", targetId: content.id } })).toBe(1);
     await expect(approveCandidate(c.id, baseEdits)).rejects.toThrow("이미 처리된 후보입니다.");
   });
 
@@ -117,20 +120,20 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
     expect(r.flaggedExcluded).toBe(9);
     expect(await publishedFrom(bulkAssetId)).toBe(2);
     // 승인된 FAQ에는 후보의 메타가 그대로 넘어간다 (RV-43)
-    const gold = await prisma.content.findMany({ where: { sourceAssetId: bulkAssetId } });
+    const gold = await db.content.findMany({ where: { sourceAssetId: bulkAssetId } });
     expect(gold.every((g) => g.appliesTo.join() === "enterprise" && g.articleType === "faq" && g.audience === "both")).toBe(true);
   });
 
   it("DB 트리거: 사람 역할이 아니면 Gold 게시를 거부한다 (P2)", async () => {
     const data = { type: "faq" as const, title: "트리거 검증", bodyMd: "본문", status: "published" as const, scope: "tenant" as const, tags: [], sourceAssetId: assetId };
     await expect(inRole("system", async (tx) => void (await tx.content.create({ data })))).rejects.toThrow(/human admin role/);
-    await expect(inRole("member", async (tx) => void (await tx.content.create({ data })))).rejects.toThrow(/human admin role/);
+    await expect(inRole("member", async (tx) => void (await tx.content.create({ data })))).rejects.toThrow(/row-level security|human admin role/);
   });
 
   it("DB 트리거: 운영자 역할은 게시할 수 있고, 초안 상태는 어느 역할이든 만들 수 있다", async () => {
     const data = { type: "faq" as const, title: "트리거 검증", bodyMd: "본문", scope: "tenant" as const, tags: [], sourceAssetId: assetId };
     await inRole("cm_operator", async (tx) => void (await tx.content.create({ data: { ...data, status: "published" } })));
     await inRole("system", async (tx) => void (await tx.content.create({ data: { ...data, status: "draft" } })));
-    expect(await prisma.content.count({ where: { title: "트리거 검증" } })).toBe(0); // 전부 롤백됨
+    expect(await db.content.count({ where: { title: "트리거 검증" } })).toBe(0); // 전부 롤백됨
   });
 });

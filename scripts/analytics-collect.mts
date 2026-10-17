@@ -3,17 +3,18 @@
 //       npm run analytics:collect -- --force       (건너뛰던 테넌트도 재시도)
 //       npm run analytics:collect -- --tenant <id> (한 테넌트만)
 import { collectTenant } from "../src/lib/analytics/collect";
-import { prisma } from "../src/lib/db";
+import { closeDb, ctxSystem, db, runAs } from "../src/lib/tenancy";
 
 const force = process.argv.includes("--force");
 const i = process.argv.indexOf("--tenant");
 const only = i > 0 ? process.argv[i + 1] : null;
 
-const keys = await prisma.analyticsKey.findMany({ where: { status: { not: "revoked" }, ...(only ? { tenantId: only } : {}) }, include: { tenant: { select: { name: true } } } });
+// 키 목록은 전 테넌트 대상(시스템 컨텍스트), 수집은 테넌트마다 그 테넌트로 한정한 컨텍스트에서 실행한다
+const keys = await runAs(ctxSystem(null, "analytics-collect"), () => db.analyticsKey.findMany({ where: { status: { not: "revoked" }, ...(only ? { tenantId: only } : {}) }, include: { tenant: { select: { name: true } } } }));
 if (!keys.length) console.log("수집할 테넌트가 없습니다. /usage에서 키를 등록하세요.");
 let bad = 0;
 for (const k of keys) {
-  const r = await collectTenant(k.tenantId, { force });
+  const r = await runAs(ctxSystem(k.tenantId, "analytics-collect"), () => collectTenant(k.tenantId, { force }));
   const label = `${k.tenant.name} (${k.tenantId.slice(0, 8)})`;
   if (r.skipped) {
     console.error(`${label}: 건너뜀 — ${r.skipped}`);
@@ -30,5 +31,5 @@ for (const k of keys) {
   for (const [n, s] of fails) console.error(`  실패: ${n} — ${s.note}`);
   if (fails.length === Object.keys(r.sections).length) bad++;
 }
-await prisma.$disconnect();
+await closeDb();
 process.exitCode = bad ? 1 : 0;

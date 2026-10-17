@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { prisma } from "@/lib/db";
+import { db, definePage } from "@/lib/tenancy";
 import { similarContents } from "@/lib/review/approval";
 import { classifyCandidate, type Batch } from "@/lib/review/gates";
 import { applyMask, type MaskHint } from "@/lib/masking";
@@ -19,7 +19,7 @@ const TABS: { key: TabKey; label: string; hint: string }[] = [
   { key: "reconfirm", label: "재확인", hint: "인용한 공식 문서 원문이 바뀐 게시 FAQ. 변경 내용을 보고 영향 없음으로 해소하거나 개정 후보를 만든다 (게시는 유지, 자동 해소 없음)" },
 ];
 
-export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ asset?: string; page?: string; batch?: string }> }) {
+async function ReviewPageImpl({ searchParams }: { searchParams: Promise<{ asset?: string; page?: string; batch?: string }> }) {
   const sp = await searchParams;
   const page = Math.max(1, Number(sp.page ?? 1));
   const batch: TabKey = sp.batch === "bulk" || sp.batch === "check" || sp.batch === "hold" || sp.batch === "reconfirm" ? sp.batch : "all";
@@ -27,7 +27,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
   const where = { status: "pending" as const, ...(sp.asset ? { assetId: sp.asset } : {}) };
 
   // v0 규모(수십~수백 건)에서는 전부 읽어 분류한 뒤 자른다. 묶음 분류는 순수 함수(review/gates.ts)다.
-  const all = await prisma.qaCandidate.findMany({ where, include: { asset: true }, orderBy: [{ confidence: "desc" }, { createdAt: "asc" }] });
+  const all = await db.qaCandidate.findMany({ where, include: { asset: true }, orderBy: [{ confidence: "desc" }, { createdAt: "asc" }] });
   const tagged = all.map((c) => ({ c, batch: classifyCandidate(c) }));
   const counts = { all: tagged.length, bulk: 0, check: 0, hold: 0, reconfirm: reconfirmCount };
   for (const t of tagged) counts[t.batch]++;
@@ -99,3 +99,5 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     </div>
   );
 }
+
+export default definePage(ReviewPageImpl);

@@ -11,7 +11,7 @@ import { ask, type AskResult } from "@/lib/ask/ask";
 import { importOfficialIndex } from "@/lib/ask/official";
 import { checkOfficialDocs, ignoreCandidate } from "@/lib/docs/check";
 import { clearReconfirms, startRevision } from "@/lib/docs/reconfirm";
-import { prisma } from "@/lib/db";
+import { db, defineAction } from "@/lib/tenancy";
 import { collectTenant } from "@/lib/analytics/collect";
 import { registerKey, revokeKey } from "@/lib/analytics/keys";
 
@@ -22,7 +22,7 @@ function fail(e: unknown): ActionResult {
 }
 
 /** 로컬 절대 경로 등록 (v0는 같은 PC에서 돌므로 원본 경로를 바로 읽는다). */
-export async function ingestPathAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const ingestPathAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     if (!p) return { ok: false, message: "경로를 입력하세요." };
@@ -32,10 +32,10 @@ export async function ingestPathAction(_: ActionResult | null, form: FormData): 
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 /** 브라우저 업로드. */
-export async function uploadAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const uploadAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const f = form.get("file");
     if (!(f instanceof File) || f.size === 0) return { ok: false, message: "파일을 선택하세요." };
@@ -48,9 +48,9 @@ export async function uploadAction(_: ActionResult | null, form: FormData): Prom
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function decomposeAction(assetId: string): Promise<ActionResult> {
+export const decomposeAction = defineAction(async (assetId: string): Promise<ActionResult> => {
   try {
     const r = await decomposeAsset(assetId);
     revalidatePath("/assets");
@@ -59,9 +59,9 @@ export async function decomposeAction(assetId: string): Promise<ActionResult> {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function importQa76Action(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const importQa76Action = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     const r = await importQa76(p);
@@ -71,9 +71,9 @@ export async function importQa76Action(_: ActionResult | null, form: FormData): 
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function approveAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const approveAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const id = String(form.get("id"));
     const c = await approveCandidate(id, {
@@ -93,9 +93,9 @@ export async function approveAction(_: ActionResult | null, form: FormData): Pro
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function rejectAction(id: string): Promise<ActionResult> {
+export const rejectAction = defineAction(async (id: string): Promise<ActionResult> => {
   try {
     await rejectCandidate(id);
     revalidatePath("/review");
@@ -103,9 +103,9 @@ export async function rejectAction(id: string): Promise<ActionResult> {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function mergeAction(id: string, contentId: string): Promise<ActionResult> {
+export const mergeAction = defineAction(async (id: string, contentId: string): Promise<ActionResult> => {
   try {
     await mergeCandidate(id, contentId);
     revalidatePath("/review");
@@ -114,13 +114,13 @@ export async function mergeAction(id: string, contentId: string): Promise<Action
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // ───────── F1 문의창구 ─────────
 
 export type AskState = { result?: AskResult; error?: string } | null;
 
-export async function askAction(_: AskState, form: FormData): Promise<AskState> {
+export const askAction = defineAction(async (_: AskState, form: FormData): Promise<AskState> => {
   const q = String(form.get("question") ?? "").trim();
   if (q.length < 2) return { error: "질문을 입력하세요." };
   try {
@@ -131,9 +131,9 @@ export async function askAction(_: AskState, form: FormData): Promise<AskState> 
   } catch (e) {
     return { error: fail(e).message };
   }
-}
+});
 
-export async function importOfficialAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const importOfficialAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     const r = await importOfficialIndex(p);
@@ -141,18 +141,18 @@ export async function importOfficialAction(_: ActionResult | null, form: FormDat
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function verdictAction(inquiryId: string, verdict: "correct" | "incorrect" | "hold", note: string): Promise<ActionResult> {
+export const verdictAction = defineAction(async (inquiryId: string, verdict: "correct" | "incorrect" | "hold", note: string): Promise<ActionResult> => {
   try {
     await setVerdict(inquiryId, verdict, note);
     return { ok: true, message: `판정 저장: ${verdict}` };
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function resolveAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const resolveAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const id = String(form.get("inquiryId"));
     const action = String(form.get("action"));
@@ -181,9 +181,9 @@ export async function resolveAction(_: ActionResult | null, form: FormData): Pro
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function assignPlanAction(assetId: string, plan: string): Promise<ActionResult> {
+export const assignPlanAction = defineAction(async (assetId: string, plan: string): Promise<ActionResult> => {
   try {
     const n = await assignPlanToUnspecified(assetId, plan);
     revalidatePath("/assets");
@@ -192,9 +192,9 @@ export async function assignPlanAction(assetId: string, plan: string): Promise<A
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function bulkApproveAction(assetId: string): Promise<ActionResult> {
+export const bulkApproveAction = defineAction(async (assetId: string): Promise<ActionResult> => {
   try {
     const r = await bulkApprove(assetId);
     revalidatePath("/review");
@@ -203,12 +203,12 @@ export async function bulkApproveAction(assetId: string): Promise<ActionResult> 
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // ───────── 공식 문서 변경 감시 (#1) ─────────
 
 /** RV-42 "지금 확인": 건너뛰던 문서도 다시 시도한다. 호스트당 1초 간격이라 25건이면 30초쯤 걸린다. */
-export async function checkDocsAction(): Promise<ActionResult> {
+export const checkDocsAction = defineAction(async (): Promise<ActionResult> => {
   try {
     const r = await checkOfficialDocs({ force: true });
     revalidatePath("/assets");
@@ -220,9 +220,9 @@ export async function checkDocsAction(): Promise<ActionResult> {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function clearReconfirmAction(reconfirmIds: string[], note: string): Promise<ActionResult> {
+export const clearReconfirmAction = defineAction(async (reconfirmIds: string[], note: string): Promise<ActionResult> => {
   try {
     if (!reconfirmIds.length) return { ok: false, message: "해소할 FAQ를 체크하세요." };
     const r = await clearReconfirms(reconfirmIds, note);
@@ -233,9 +233,9 @@ export async function clearReconfirmAction(reconfirmIds: string[], note: string)
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function startRevisionAction(contentId: string): Promise<ActionResult> {
+export const startRevisionAction = defineAction(async (contentId: string): Promise<ActionResult> => {
   try {
     const r = await startRevision(contentId);
     revalidatePath("/review");
@@ -243,9 +243,9 @@ export async function startRevisionAction(contentId: string): Promise<ActionResu
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function ignoreDocCandidateAction(id: string): Promise<ActionResult> {
+export const ignoreDocCandidateAction = defineAction(async (id: string): Promise<ActionResult> => {
   try {
     await ignoreCandidate(id);
     revalidatePath("/assets");
@@ -253,29 +253,29 @@ export async function ignoreDocCandidateAction(id: string): Promise<ActionResult
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 // ───────── F3 사용량 대시보드 ─────────
 
 const PLANS = ["team", "enterprise", "bedrock"];
 
-export async function createTenantAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const createTenantAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const name = String(form.get("name") ?? "").trim();
     const seats = Number(form.get("seats") ?? 0);
     const plan = String(form.get("plan") ?? "");
     if (!name) return { ok: false, message: "고객사(테넌트) 이름을 입력하세요." };
     if (!Number.isInteger(seats) || seats < 1) return { ok: false, message: "시트 수는 1 이상의 정수입니다." };
-    const t = await prisma.tenant.create({ data: { name, planTier: "growth", seatCount: seats, claudePlan: PLANS.includes(plan) ? plan : null } });
+    const t = await db.tenant.create({ data: { name, planTier: "growth", seatCount: seats, claudePlan: PLANS.includes(plan) ? plan : null } });
     revalidatePath("/usage");
     return { ok: true, message: `테넌트를 만들었습니다 (${t.id.slice(0, 8)})` };
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 /** 키는 검증을 통과해야 저장되며, 화면에는 다시 보여 주지 않는다 (F3-68). */
-export async function registerKeyAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+export const registerKeyAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const r = await registerKey(String(form.get("tenantId")), String(form.get("key") ?? ""));
     revalidatePath("/usage");
@@ -283,9 +283,9 @@ export async function registerKeyAction(_: ActionResult | null, form: FormData):
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function revokeKeyAction(tenantId: string): Promise<ActionResult> {
+export const revokeKeyAction = defineAction(async (tenantId: string): Promise<ActionResult> => {
   try {
     await revokeKey(tenantId);
     revalidatePath("/usage");
@@ -293,10 +293,10 @@ export async function revokeKeyAction(tenantId: string): Promise<ActionResult> {
   } catch (e) {
     return fail(e);
   }
-}
+});
 
 /** 키가 등록된 테넌트의 "지금 수집". 연속 실패로 건너뛰던 곳도 다시 시도한다. 호출 사이 2초라 1분쯤 걸린다. */
-export async function collectNowAction(tenantId: string): Promise<ActionResult> {
+export const collectNowAction = defineAction(async (tenantId: string): Promise<ActionResult> => {
   try {
     const r = await collectTenant(tenantId, { force: true });
     revalidatePath("/usage");
@@ -307,19 +307,19 @@ export async function collectNowAction(tenantId: string): Promise<ActionResult> 
   } catch (e) {
     return fail(e);
   }
-}
+});
 
-export async function setGroupNameAction(tenantId: string, rbacGroupId: string, displayName: string): Promise<ActionResult> {
+export const setGroupNameAction = defineAction(async (tenantId: string, rbacGroupId: string, displayName: string): Promise<ActionResult> => {
   try {
     const name = displayName.trim();
     if (!name) {
-      await prisma.analyticsGroupName.deleteMany({ where: { tenantId, rbacGroupId, source: "manual" } });
+      await db.analyticsGroupName.deleteMany({ where: { tenantId, rbacGroupId, source: "manual" } });
     } else {
-      await prisma.analyticsGroupName.upsert({ where: { tenantId_rbacGroupId: { tenantId, rbacGroupId } }, update: { displayName: name, source: "manual" }, create: { tenantId, rbacGroupId, displayName: name, source: "manual" } });
+      await db.analyticsGroupName.upsert({ where: { tenantId_rbacGroupId: { tenantId, rbacGroupId } }, update: { displayName: name, source: "manual" }, create: { tenantId, rbacGroupId, displayName: name, source: "manual" } });
     }
     revalidatePath("/usage");
     return { ok: true, message: name ? "이름을 저장했습니다." : "이름 매핑을 지웠습니다." };
   } catch (e) {
     return fail(e);
   }
-}
+});

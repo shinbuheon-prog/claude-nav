@@ -16,7 +16,27 @@ const eslintConfig = defineConfig([
     "docs/**",
     "prisma/**",
     ".githooks/**",
+    // 앱이 만든 작업 트리 복사본은 검사 대상이 아니다 (2026-10-18, 린트가 복사본까지 훑어 오류가 부풀었음)
+    ".claude/**",
   ]),
+  // ADR-005 (2026-10-18): 원시 Prisma 클라이언트는 테넌트 세션 변수 없이 RLS를 우회·무력화할 수 있다.
+  // 앱 코드는 `@/lib/tenancy`의 `db`·`runAs`만 쓴다. `src/lib/tenancy/` 안에서만 원시 클라이언트를 만든다.
+  {
+    files: ["**/*.{ts,tsx,mts,cts,js,mjs}"],
+    ignores: ["src/lib/tenancy/**"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [{ name: "@prisma/client", importNames: ["PrismaClient"], message: "PrismaClient를 직접 만들지 마세요. @/lib/tenancy의 db와 runAs를 쓰세요 (ADR-005)." }],
+          patterns: [
+            { group: ["**/tenancy/raw", "**/tenancy/raw.ts"], message: "원시 클라이언트(rawPrisma)는 tenancy 모듈 안에서만 쓸 수 있습니다 (ADR-005)." },
+            { group: ["**/lib/db", "**/../db"], message: "src/lib/db는 tenancy로 대체되었습니다. @/lib/tenancy의 db를 쓰세요 (ADR-005)." },
+          ],
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

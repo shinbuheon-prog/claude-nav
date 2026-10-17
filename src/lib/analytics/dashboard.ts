@@ -1,4 +1,4 @@
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { addDays, centsToUsdNumber, groupLabel, maskEmail, seatMetrics, utcDay } from "./calc";
 
 /** /usage 화면용 조회 (F3-70~72). 모든 질의에 tenant_id를 붙인다. 값이 없으면 null/빈 배열로 두고 화면이 "집계 대기"를 보인다 (P5). */
@@ -27,33 +27,33 @@ type GroupRow = { g: string | null; cost: string | null; tok: bigint | null };
 type ModelRow = { model: string | null; cost: string | null };
 
 export async function loadUsage(tenantId: string, now = new Date()): Promise<UsageView> {
-  const tenant = await prisma.tenant.findUniqueOrThrow({ where: { id: tenantId } });
-  const key = await prisma.analyticsKey.findUnique({ where: { tenantId } });
+  const tenant = await db.tenant.findUniqueOrThrow({ where: { id: tenantId } });
+  const key = await db.analyticsKey.findUnique({ where: { tenantId } });
   const since30 = addDays(new Date(`${utcDay(now)}T00:00:00Z`), -30);
   const since40 = addDays(new Date(`${utcDay(now)}T00:00:00Z`), -40);
 
   const [uploads, summaries, monthly, daily, byGroup, byModel, names, truncatedRaw] = await Promise.all([
-    prisma.usageUpload.findMany({ where: { tenantId }, select: { source: true } }),
-    prisma.analyticsDailySummary.findMany({ where: { tenantId }, orderBy: { day: "desc" }, take: 60 }),
-    prisma.$queryRaw<MonthRow[]>`
+    db.usageUpload.findMany({ where: { tenantId }, select: { source: true } }),
+    db.analyticsDailySummary.findMany({ where: { tenantId }, orderBy: { day: "desc" }, take: 60 }),
+    db.$queryRaw<MonthRow[]>`
       SELECT to_char(r.date, 'YYYY-MM') AS m, sum(r.cost_cents)::text AS cost, sum(r.list_cost_cents)::text AS list,
              sum(r.input_tokens) AS tin, sum(r.output_tokens) AS tout, bool_or(r.provisional) AS prov
       FROM usage_rows r JOIN usage_uploads u ON u.id = r.upload_id WHERE u.tenant_id = ${tenantId}::uuid
       GROUP BY 1 ORDER BY 1`,
-    prisma.$queryRaw<DayRow[]>`
+    db.$queryRaw<DayRow[]>`
       SELECT r.date AS d, sum(r.cost_cents)::text AS cost, bool_or(r.provisional) AS prov
       FROM usage_rows r JOIN usage_uploads u ON u.id = r.upload_id WHERE u.tenant_id = ${tenantId}::uuid AND r.date >= ${since40}
       GROUP BY 1 ORDER BY 1`,
-    prisma.$queryRaw<GroupRow[]>`
+    db.$queryRaw<GroupRow[]>`
       SELECT r.dept AS g, sum(r.cost_cents)::text AS cost, sum(coalesce(r.input_tokens,0) + coalesce(r.output_tokens,0)) AS tok
       FROM usage_rows r JOIN usage_uploads u ON u.id = r.upload_id WHERE u.tenant_id = ${tenantId}::uuid AND r.date >= ${since30}
       GROUP BY 1 ORDER BY sum(r.cost_cents) DESC NULLS LAST`,
-    prisma.$queryRaw<ModelRow[]>`
+    db.$queryRaw<ModelRow[]>`
       SELECT r.model, sum(r.cost_cents)::text AS cost
       FROM usage_rows r JOIN usage_uploads u ON u.id = r.upload_id WHERE u.tenant_id = ${tenantId}::uuid AND r.date >= ${since30}
       GROUP BY 1 ORDER BY sum(r.cost_cents) DESC NULLS LAST`,
-    prisma.analyticsGroupName.findMany({ where: { tenantId } }),
-    prisma.analyticsRaw.count({ where: { tenantId, endpoint: "cost_report", body: { path: ["truncated"], equals: true } } }),
+    db.analyticsGroupName.findMany({ where: { tenantId } }),
+    db.analyticsRaw.count({ where: { tenantId, endpoint: "cost_report", body: { path: ["truncated"], equals: true } } }),
   ]);
 
   const nameMap = new Map(names.map((n) => [n.rbacGroupId, n.displayName]));
@@ -61,17 +61,17 @@ export async function loadUsage(tenantId: string, now = new Date()): Promise<Usa
   const seatM = latest ? seatMetrics({ assignedSeats: latest.assignedSeats, mau: latest.mau, monthlyAdoption: latest.monthlyAdoption, pendingInvites: latest.pendingInvites }) : null;
 
   // 상위 지출자: 가장 최근 달 우선, 없으면 그 전 달
-  const periods = await prisma.analyticsUserSpend.findMany({ where: { tenantId }, select: { period: true }, distinct: ["period"], orderBy: { period: "desc" }, take: 2 });
-  const spenders = periods.length ? await prisma.analyticsUserSpend.findMany({ where: { tenantId, period: periods[0].period }, orderBy: { amountCents: "desc" }, take: 10 }) : [];
+  const periods = await db.analyticsUserSpend.findMany({ where: { tenantId }, select: { period: true }, distinct: ["period"], orderBy: { period: "desc" }, take: 2 });
+  const spenders = periods.length ? await db.analyticsUserSpend.findMany({ where: { tenantId, period: periods[0].period }, orderBy: { amountCents: "desc" }, take: 10 }) : [];
 
   // 채택 현황: 종류별로 가장 최근 롤업일
   const adoption: UsageView["adoption"] = { project: [], skill: [], connector: [] };
   let adoptionDay = null as string | null;
   for (const kind of ["project", "skill", "connector"] as const) {
-    const d = await prisma.analyticsAdoption.findFirst({ where: { tenantId, kind }, orderBy: { day: "desc" }, select: { day: true } });
+    const d = await db.analyticsAdoption.findFirst({ where: { tenantId, kind }, orderBy: { day: "desc" }, select: { day: true } });
     if (!d) continue;
     adoptionDay = adoptionDay && adoptionDay > utcDay(d.day) ? adoptionDay : utcDay(d.day);
-    const rows = await prisma.analyticsAdoption.findMany({ where: { tenantId, kind, day: d.day }, orderBy: { distinctUsers: "desc" }, take: 8 });
+    const rows = await db.analyticsAdoption.findMany({ where: { tenantId, kind, day: d.day }, orderBy: { distinctUsers: "desc" }, take: 8 });
     adoption[kind] = rows.map((r) => ({ key: r.key, name: r.name, users: r.distinctUsers, activity: r.activityCount }));
   }
 

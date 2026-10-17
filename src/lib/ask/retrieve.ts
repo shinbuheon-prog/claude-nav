@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { tokenize } from "./normalize";
 import { planFit } from "../review/meta";
 import { contentTier, freshness, freshnessScore, type FreshStage, type Tier } from "../trust";
@@ -45,7 +45,7 @@ type Row = {
 export async function retrieve(question: string, limit = 20, userPlan?: string | null): Promise<Candidate[]> {
   const tokens = tokenize(question);
   const tokenArr = tokens.length ? tokens : [question.trim()];
-  const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
+  const rows = await db.$queryRaw<Row[]>(Prisma.sql`
     WITH q AS (SELECT ${question}::text AS text, ${tokenArr}::text[] AS toks)
     SELECT c.id, c.title, c.body_md, c.category, c.valid_from, c.source_refs, c.official_refs, c.applies_to, c.verified_at, a.kind AS source_kind,
            (SELECT count(*) FROM content_reconfirm r WHERE r.content_id = c.id AND r.status = 'pending')::int AS reconfirm_pending,

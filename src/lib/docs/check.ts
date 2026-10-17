@@ -1,4 +1,4 @@
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { OPERATOR } from "../operator";
 import { articleId, hashBody, parseLlmsSections, summarizeDiff } from "./diff";
 import { fetchDocBody, userAgent, type FetchLike } from "./fetch";
@@ -22,8 +22,8 @@ export function codesAffectedBy(code: string | null): string[] {
 
 /** R-18은 2025-02-24 발효 고정판이라 감시에서 빼고, 현행 약관 R-19를 등록한다 (RV-57). 여러 번 실행해도 안전하다. */
 export async function ensureRegistry() {
-  await prisma.officialDoc.updateMany({ where: { code: "R-18" }, data: { watch: false } });
-  await prisma.officialDoc.upsert({
+  await db.officialDoc.updateMany({ where: { code: "R-18" }, data: { watch: false } });
+  await db.officialDoc.upsert({
     where: { url: R19_URL },
     update: {},
     create: { code: "R-19", title: "Anthropic Commercial Terms (현행 판)", url: R19_URL, relatedQ: [], tier: "verified" },
@@ -60,7 +60,7 @@ export async function checkOfficialDocs(opts: CheckOptions = {}): Promise<CheckR
   const report: CheckReport = { startedAt: new Date().toISOString(), checked: 0, unchanged: 0, baselines: [], changed: [], failed: [], skipped: [] };
   await ensureRegistry();
 
-  const docs = await prisma.officialDoc.findMany({ where: { watch: true, ...(opts.only ? { code: { in: opts.only } } : {}) }, orderBy: { code: "asc" } });
+  const docs = await db.officialDoc.findMany({ where: { watch: true, ...(opts.only ? { code: { in: opts.only } } : {}) }, orderBy: { code: "asc" } });
   const lastByHost = new Map<string, number>();
 
   for (const doc of docs) {
@@ -84,13 +84,13 @@ export async function checkOfficialDocs(opts: CheckOptions = {}): Promise<CheckR
     } catch (e) {
       const failCount = doc.failCount + 1;
       const error = e instanceof Error ? e.message : String(e);
-      await prisma.officialDoc.update({ where: { id: doc.id }, data: { failCount, lastError: error.slice(0, 300) } });
+      await db.officialDoc.update({ where: { id: doc.id }, data: { failCount, lastError: error.slice(0, 300) } });
       report.failed.push({ code: label, error, failCount });
     }
   }
 
   if (!opts.skipDiscovery && !opts.only) report.discovery = await discoverNewDocs(fetchImpl);
-  await prisma.auditEvent.create({
+  await db.auditEvent.create({
     data: { action: "docs.check", targetType: "official_docs", diff: { checked: report.checked, unchanged: report.unchanged, baselines: report.baselines.length, changed: report.changed.length, failed: report.failed.length, skipped: report.skipped.length } },
   });
   return report;
@@ -100,7 +100,7 @@ type Recorded = { kind: "baseline" } | { kind: "unchanged" } | { kind: "changed"
 
 /** 수집한 본문 하나를 스냅샷·변경 이벤트·재확인 행으로 기록한다. 한 트랜잭션. */
 export async function recordFetch(docId: string, code: string | null, body: string, hash: string, bytes: number, effectiveOn: string | null): Promise<Recorded> {
-  return prisma.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     const now = new Date();
     const prev = await tx.officialDocSnapshot.findFirst({ where: { docId }, orderBy: { fetchedAt: "desc" } });
     const docUpdate = { contentHash: hash, lastFetched: now, failCount: 0, lastError: null, ...(effectiveOn ? { effectiveOn } : {}) };
@@ -121,9 +121,9 @@ export async function recordFetch(docId: string, code: string | null, body: stri
       data: { docId, fromHash: prev.contentHash, toHash: hash, addedLines: sum.addedLines, removedLines: sum.removedLines, numberChanges: sum.numberChanges, diffText: sum.diffText, detectedAt: now },
     });
     const codes = codesAffectedBy(code);
-    const affected = codes.length ? await tx.content.findMany({ where: { status: "published", officialRefs: { hasSome: codes } }, select: { id: true } }) : [];
+    const affected = codes.length ? await tx.content.findMany({ where: { status: "published", officialRefs: { hasSome: codes } }, select: { id: true, tenantId: true } }) : [];
     if (affected.length) {
-      await tx.contentReconfirm.createMany({ data: affected.map((c) => ({ contentId: c.id, changeId: change.id })), skipDuplicates: true });
+      await tx.contentReconfirm.createMany({ data: affected.map((c) => ({ contentId: c.id, tenantId: c.tenantId, changeId: change.id })), skipDuplicates: true });
     }
     // 최근 KEEP_BODIES판만 본문을 남기고, 그 이전은 해시만 둔다 (RV-40)
     const old = await tx.officialDocSnapshot.findMany({ where: { docId }, orderBy: { fetchedAt: "desc" }, skip: KEEP_BODIES, select: { id: true } });
@@ -141,7 +141,7 @@ export async function discoverNewDocs(fetchImpl: FetchLike = fetch as unknown as
     const res = await fetchImpl(LLMS_URL, { headers: { "user-agent": userAgent() }, redirect: "follow" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const links = parseLlmsSections(await res.text(), WATCH_SECTIONS);
-    const known = new Set((await prisma.officialDoc.findMany({ select: { url: true } })).map((d) => articleId(d.url)).filter(Boolean) as string[]);
+    const known = new Set((await db.officialDoc.findMany({ select: { url: true } })).map((d) => articleId(d.url)).filter(Boolean) as string[]);
     const sections: Record<string, number> = {};
     const seen = new Set<string>();
     let added = 0;
@@ -151,9 +151,9 @@ export async function discoverNewDocs(fetchImpl: FetchLike = fetch as unknown as
       seen.add(id);
       sections[l.section] = (sections[l.section] ?? 0) + 1;
       if (known.has(id)) continue;
-      const exists = await prisma.officialDocCandidate.findUnique({ where: { url: l.url } });
+      const exists = await db.officialDocCandidate.findUnique({ where: { url: l.url } });
       if (exists) continue;
-      await prisma.officialDocCandidate.create({ data: { url: l.url, title: l.title, section: l.section } });
+      await db.officialDocCandidate.create({ data: { url: l.url, title: l.title, section: l.section } });
       added++;
     }
     return { sections, total: seen.size, added, ids: [...seen] };
@@ -163,16 +163,16 @@ export async function discoverNewDocs(fetchImpl: FetchLike = fetch as unknown as
 }
 
 export async function ignoreCandidate(id: string) {
-  await prisma.officialDocCandidate.update({ where: { id }, data: { status: "ignored" } });
-  await prisma.auditEvent.create({ data: { action: "docs.candidate_ignore", targetType: "official_doc_candidate", targetId: id, diff: { by: OPERATOR } } });
+  await db.officialDocCandidate.update({ where: { id }, data: { status: "ignored" } });
+  await db.auditEvent.create({ data: { action: "docs.candidate_ignore", targetType: "official_doc_candidate", targetId: id, diff: { by: OPERATOR } } });
 }
 
 /** RV-50: 세 구역의 글 중 게시된 FAQ가 공식 근거로 인용한 글의 수. 분모는 구역의 전체 글 수(discovery.total). */
 export async function citedInSections(ids: string[]): Promise<number> {
   const set = new Set(ids);
-  const gold = await prisma.content.findMany({ where: { status: "published" }, select: { officialRefs: true } });
+  const gold = await db.content.findMany({ where: { status: "published" }, select: { officialRefs: true } });
   const codes = [...new Set(gold.flatMap((g) => g.officialRefs))];
   if (!codes.length) return 0;
-  const docs = await prisma.officialDoc.findMany({ where: { code: { in: codes } }, select: { url: true } });
+  const docs = await db.officialDoc.findMany({ where: { code: { in: codes } }, select: { url: true } });
   return docs.filter((d) => { const id = articleId(d.url); return id && set.has(id); }).length;
 }

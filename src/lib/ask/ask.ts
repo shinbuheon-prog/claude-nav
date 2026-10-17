@@ -1,4 +1,4 @@
-import { prisma } from "../db";
+import { db } from "../tenancy";
 import { hasApiKey } from "../ai/client";
 import { humanizeAiError } from "../ai/errors";
 import { cacheKey } from "./normalize";
@@ -41,7 +41,7 @@ const UNANSWERABLE_TEXT = "확인이 필요합니다. 담당자에게 전달했�
 
 async function officialFor(codes: string[]) {
   if (!codes.length) return [];
-  const docs = await prisma.officialDoc.findMany({ where: { code: { in: codes } } });
+  const docs = await db.officialDoc.findMany({ where: { code: { in: codes } } });
   return docs.map((d) => ({ code: d.code!, title: d.title, url: d.url }));
 }
 
@@ -90,12 +90,12 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
   // 플랜이 다르면 안내 문구와 후보 순서가 달라지므로 캐시도 플랜별로 나눈다 (RV-45)
   const key = plan ? `${cacheKey(question)}:${plan}` : cacheKey(question);
   const since = new Date(Date.now() - CACHE_HOURS * 3600_000);
-  const cached = await prisma.inquiry.findFirst({
+  const cached = await db.inquiry.findFirst({
     where: { cacheKey: key, status: "answered", createdAt: { gte: since } },
     orderBy: { createdAt: "desc" },
   });
   if (cached && !(await cacheIsStale((cached.citations as Citation[] | null) ?? []))) {
-    const saved = await prisma.inquiry.create({
+    const saved = await db.inquiry.create({
       data: { question, cacheKey: key, answerMd: cached.answerMd, citations: cached.citations ?? undefined, stage: "cached", candidates: cached.candidates ?? undefined, status: "answered", tokensIn: 0, tokensOut: 0, costUsd: 0 },
     });
     const cit = (cached.citations as Citation[] | null) ?? [];
@@ -116,7 +116,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     const winner = cands.find((c) => c.contentId === decision.winner.contentId)!;
     const citations = await toCitations([winner], [1]);
     const answer = `${winner.bodyMd} [1]`;
-    const saved = await prisma.inquiry.create({ data: { question, cacheKey: key, answerMd: answer, citations: citations as object[], stage: "faq_direct", candidates: candidateLog, status: "answered", tokensIn: 0, tokensOut: 0, costUsd: 0 } });
+    const saved = await db.inquiry.create({ data: { question, cacheKey: key, answerMd: answer, citations: citations as object[], stage: "faq_direct", candidates: candidateLog, status: "answered", tokensIn: 0, tokensOut: 0, costUsd: 0 } });
     return finish({ inquiryId: saved.id, stage: "faq_direct", answer, citations, candidates: candidateLog, tokensIn: 0, tokensOut: 0, usd: 0 }, citations, plan);
   }
 
@@ -135,20 +135,20 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     const used = [...new Set(v.sentences.flatMap((s) => s.cites))].sort((a, b) => a - b);
     const citations = await toCitations(ctx, used);
     const answer = renderAnswer(v.sentences);
-    const saved = await prisma.inquiry.create({
+    const saved = await db.inquiry.create({
       data: { question, cacheKey: key, answerMd: answer, citations: citations as object[], stage: "generated", candidates: candidateLog, status: "answered", tokensIn: g.tokensIn, tokensOut: g.tokensOut, costUsd: g.usd },
     });
     return finish({ inquiryId: saved.id, stage: "generated", answer, citations, candidates: candidateLog, tokensIn: g.tokensIn, tokensOut: g.tokensOut, usd: g.usd }, citations, plan);
   } catch (e) {
     const reason = humanizeAiError(e);
-    const saved = await prisma.inquiry.create({ data: { question, cacheKey: key, stage: "error", candidates: candidateLog, status: "needs_review", answerMd: null } });
-    await prisma.auditEvent.create({ data: { action: "inquiry.error", targetType: "inquiry", targetId: saved.id, diff: { reason: String(e).slice(0, 500) } } });
+    const saved = await db.inquiry.create({ data: { question, cacheKey: key, stage: "error", candidates: candidateLog, status: "needs_review", answerMd: null } });
+    await db.auditEvent.create({ data: { action: "inquiry.error", targetType: "inquiry", targetId: saved.id, diff: { reason: String(e).slice(0, 500) } } });
     return { inquiryId: saved.id, stage: "error", answer: UNANSWERABLE_TEXT, notice: "", tier: null, citations: [], candidates: candidateLog, tokensIn: 0, tokensOut: 0, usd: 0, reason };
   }
 }
 
 async function unanswerable(question: string, key: string, candidateLog: AskResult["candidates"], reason?: string, g?: { tokensIn: number; tokensOut: number; usd: number }): Promise<AskResult> {
-  const saved = await prisma.inquiry.create({
+  const saved = await db.inquiry.create({
     data: { question, cacheKey: key, answerMd: UNANSWERABLE_TEXT, stage: "unanswerable", candidates: candidateLog, status: "needs_review", escalatedTo: "tenant_admin", tokensIn: g?.tokensIn ?? 0, tokensOut: g?.tokensOut ?? 0, costUsd: g?.usd ?? 0 },
   });
   return { inquiryId: saved.id, stage: "unanswerable", answer: UNANSWERABLE_TEXT, notice: "", tier: null, citations: [], candidates: candidateLog, tokensIn: g?.tokensIn ?? 0, tokensOut: g?.tokensOut ?? 0, usd: g?.usd ?? 0, reason };

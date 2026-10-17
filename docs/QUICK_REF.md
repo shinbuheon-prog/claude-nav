@@ -10,7 +10,9 @@
 ```bash
 npm run dev
 npx prisma migrate dev
+npm run verify                    # 릴리스 게이트 한 줄: lint · 타입 · 단위 · DB 통합(격리 포함) · 빌드 · 운영 의존성 audit (ADR-009)
 npm run lint && npm test          # 단위 테스트. DB 테스트는 건너뜀
+npm run db:migrate                # 마이그레이션 실행(MIGRATION_DATABASE_URL, 테이블 소유자 역할). -- status | diff 도 가능
 npm run test:db                   # 개발 DB 통합 테스트(승인 게이트·DB 트리거·문서 변경 감시 흐름). docker의 claude-nav-db 필요, 만든 행은 직접 지움
 npm run docs:check                # 공식 문서 변경 확인 + 일별 지표 스냅샷 (25건, 호스트당 1초 간격이라 30초쯤). -- --force면 건너뛰던 문서도 재시도
 npm run insights:snapshot         # 일별 지표 스냅샷만 저장 (같은 날 docs:check가 남긴 공식 커버리지 값은 보존)
@@ -37,13 +39,13 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 ```
 수집 요청 헤더의 연락처는 환경 변수 `DOCS_CHECK_CONTACT`(기본 https://classmethod.jp). 같은 호스트 1초 간격, 한 문서가 3회 연속 실패하면 다음 실행부터 건너뛰고 자산 화면에 표시한다("지금 확인" 버튼이 재시도). 검토 주기 기본값은 환경 변수 `FRESHNESS_CYCLE_DAYS`(JSON, 예: `{"과금":45}`)로 바꾼다.
 
-## 개발 스크립트 (scripts/dev, Node 24 type stripping)
+## 개발 스크립트 (scripts/dev, tsx — 앱 DB 역할은 RLS를 우회할 수 없어 운영자 컨텍스트 안에서 실행한다)
 | 명령 | 하는 일 |
 |---|---|
-| `node --experimental-strip-types scripts/dev/list-batches.mjs` | 대기 후보를 일괄·개별·보류 묶음별로 문항 번호와 사유까지 나열 (읽기 전용) |
-| `node --experimental-strip-types scripts/dev/preview-clean.mjs` | 내부 표기 정제 전/후 비교 (읽기 전용) |
-| `node --experimental-strip-types scripts/dev/backfill-clean.mjs [--apply]` | 76문항 대기 후보에 정제 적용. 원문 보존, 여러 번 실행해도 안전 |
-| `node --experimental-strip-types scripts/dev/backfill-meta.mjs [--apply]` | 대기 후보·Gold에 FAQ 메타(문서 유형·대상·적용 플랜) 제안값 채움. 미리보기가 기본, 사람이 확정한 값은 건드리지 않음 |
+| `npx tsx scripts/dev/list-batches.mts` | 대기 후보를 일괄·개별·보류 묶음별로 문항 번호와 사유까지 나열 (읽기 전용) |
+| `npx tsx scripts/dev/preview-clean.mts` | 내부 표기 정제 전/후 비교 (읽기 전용) |
+| `npx tsx scripts/dev/backfill-clean.mts [--apply]` | 76문항 대기 후보에 정제 적용. 원문 보존, 여러 번 실행해도 안전 |
+| `npx tsx scripts/dev/backfill-meta.mts [--apply]` | 대기 후보·Gold에 FAQ 메타(문서 유형·대상·적용 플랜) 제안값 채움. 미리보기가 기본, 사람이 확정한 값은 건드리지 않음 |
 | `python scripts/dev/backfill_verdict.py <json> \| docker exec -i claude-nav-db psql ...` | 76문항 후보의 원본 판정(✅🏢📐) 복원 |
 
 마스킹 사전은 `data/mask/entities.txt`(gitignore)다. 고객사 약칭이 본문에 나오면 그 줄을 직접 추가한다.
@@ -69,11 +71,12 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 | `analytics/keys.ts` | 키 검증 후 등록(파일/환경 변수, DB엔 끝 4자리·상태), 폐기 | `/usage` |
 | `analytics/dashboard.ts` | `/usage` 조회(시트·월별·부서·모델·상위 지출자·채택) | `/usage` |
 | `analytics/mock.ts` · `analytics/seed.ts` | 공식 스키마 모양의 모의 서버(테스트·시연). 시연 시드 | 테스트, `seed:usage-demo` |
+| `tenancy/index.ts` · `tenancy/raw.ts` · `tenancy/classes.ts` | **모든 DB 접근의 단일 진입점**: `db`(컨텍스트 안에서만 동작)·`runAs`·`defineAction`·`definePage`, 역할 컨텍스트(`ctxOperator`·`ctxSystem`·`ctxTenant`). 원시 클라이언트(`raw.ts`)는 이 폴더 밖에서 import 금지(ESLint). `classes.ts`는 테이블별 RLS 분류 | 전부 |
 | `ask/notice.ts` | 답변 안내 문구(시효 두 날짜·재확인·플랜 차이·C 단독)와 전체 등급 | 문의 |
 | `masking.ts` · `validity.ts` | 마스킹 후보·시효 후보 탐지 | 들여오기, 승인 게이트 |
 | `ai/*` | Anthropic 호출, 일일 비용 장부, 분해, 오류 번역 | 분해, 문의 |
 
-승인 규칙을 바꿀 때는 `review/gates.ts`와 `tests/gates.test.ts`를 함께 고친다. DB 수준 규칙(사람만 게시)은 `prisma/sql/rls.sql`의 `guard_publish()`다.
+승인 규칙을 바꿀 때는 `review/gates.ts`와 `tests/gates.test.ts`를 함께 고친다. DB 수준 규칙(사람만 게시)은 마이그레이션 `b1_tenancy`의 `guard_publish()`다.
 
 ## 규칙 한 줄씩
 - 출처 없는 답변 금지

@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { db, definePage } from "@/lib/tenancy";
 import { hasApiKey } from "@/lib/ai/client";
 import { isBulkEligible } from "@/lib/review/gates";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,13 +10,13 @@ import { kstStamp } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 
-export default async function AssetsPage() {
-  const assets = await prisma.asset.findMany({
+async function AssetsPageImpl() {
+  const assets = await db.asset.findMany({
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { candidates: true, pages: true } } },
   });
   // 파일별 대기 건수와 일괄 승인 대상 건수. 대상 판정은 승인 버튼이 쓰는 것과 같은 함수다.
-  const pending = await prisma.qaCandidate.findMany({
+  const pending = await db.qaCandidate.findMany({
     where: { status: "pending" },
     select: { assetId: true, status: true, needsValidityTag: true, question: true, answer: true, maskHints: true, confidence: true, meta: true, appliesTo: true },
   });
@@ -30,10 +30,10 @@ export default async function AssetsPage() {
   }
 
   const [docs, cands, candTotal, changeCounts] = await Promise.all([
-    prisma.officialDoc.findMany({ orderBy: { code: "asc" }, select: { id: true, code: true, title: true, url: true, watch: true, lastFetched: true, failCount: true, lastError: true, effectiveOn: true } }),
-    prisma.officialDocCandidate.findMany({ where: { status: "new" }, orderBy: { discoveredAt: "desc" }, take: 12 }),
-    prisma.officialDocCandidate.count({ where: { status: "new" } }),
-    prisma.officialDocChange.groupBy({ by: ["docId"], _count: { _all: true } }),
+    db.officialDoc.findMany({ orderBy: { code: "asc" }, select: { id: true, code: true, title: true, url: true, watch: true, lastFetched: true, failCount: true, lastError: true, effectiveOn: true } }),
+    db.officialDocCandidate.findMany({ where: { status: "new" }, orderBy: { discoveredAt: "desc" }, take: 12 }),
+    db.officialDocCandidate.count({ where: { status: "new" } }),
+    db.officialDocChange.groupBy({ by: ["docId"], _count: { _all: true } }),
   ]);
   const changesByDoc = new Map(changeCounts.map((c) => [c.docId, c._count._all]));
   const watched = docs.filter((d) => d.watch);
@@ -124,3 +124,5 @@ export default async function AssetsPage() {
     </div>
   );
 }
+
+export default definePage(AssetsPageImpl);

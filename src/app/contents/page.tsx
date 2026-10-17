@@ -1,4 +1,4 @@
-import { prisma } from "@/lib/db";
+import { db, definePage } from "@/lib/tenancy";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { pendingByContent, writtenBeforeBaseline } from "@/lib/docs/reconfirm";
@@ -10,10 +10,10 @@ export const dynamic = "force-dynamic";
 
 type Row = { id: string; title: string; body_md: string; category: string | null; valid_from: Date | null; source_refs: unknown; published_at: Date | null; sim: number | null };
 
-export default async function ContentsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+async function ContentsPageImpl({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const { q } = await searchParams;
   const rows: Row[] = q
-    ? await prisma.$queryRaw<Row[]>`
+    ? await db.$queryRaw<Row[]>`
         SELECT id, title, body_md, category, valid_from, source_refs, published_at,
                GREATEST(word_similarity(${q}, title), word_similarity(${q}, left(body_md, 600))) AS sim
         FROM contents WHERE status = 'published' AND type = 'faq'
@@ -24,14 +24,14 @@ export default async function ContentsPage({ searchParams }: { searchParams: Pro
             OR word_similarity(${q}, title) > 0.25
           )
         ORDER BY sim DESC NULLS LAST, published_at DESC LIMIT 50`
-    : (await prisma.content.findMany({ where: { status: "published", type: "faq" }, orderBy: { publishedAt: "desc" }, take: 100 })).map((c) => ({
+    : (await db.content.findMany({ where: { status: "published", type: "faq" }, orderBy: { publishedAt: "desc" }, take: 100 })).map((c) => ({
         id: c.id, title: c.title, body_md: c.bodyMd, category: c.category, valid_from: c.validFrom, source_refs: c.sourceRefs, published_at: c.publishedAt, sim: null,
       }));
 
   // 메타·신뢰도 표시에 쓰는 추가 정보 (RV-43·46·54·58)
   const ids = rows.map((r) => r.id);
-  const extra = await prisma.content.findMany({ where: { id: { in: ids } }, select: { id: true, articleType: true, audience: true, appliesTo: true, verifiedAt: true, officialRefs: true, sourceAssetId: true, publishedAt: true, createdAt: true } });
-  const kinds = new Map((await prisma.asset.findMany({ where: { id: { in: extra.map((e) => e.sourceAssetId).filter(Boolean) as string[] } }, select: { id: true, kind: true } })).map((a) => [a.id, a.kind]));
+  const extra = await db.content.findMany({ where: { id: { in: ids } }, select: { id: true, articleType: true, audience: true, appliesTo: true, verifiedAt: true, officialRefs: true, sourceAssetId: true, publishedAt: true, createdAt: true } });
+  const kinds = new Map((await db.asset.findMany({ where: { id: { in: extra.map((e) => e.sourceAssetId).filter(Boolean) as string[] } }, select: { id: true, kind: true } })).map((a) => [a.id, a.kind]));
   const pending = await pendingByContent(ids);
   const preBaseline = await writtenBeforeBaseline(extra);
   const meta = new Map(extra.map((e) => [e.id, e]));
@@ -77,3 +77,5 @@ export default async function ContentsPage({ searchParams }: { searchParams: Pro
     </div>
   );
 }
+
+export default definePage(ContentsPageImpl);
