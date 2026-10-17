@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
+import { FRESH_LABEL, TIER_LABEL } from "@/lib/trust";
+
 const STAGE_LABEL: Record<string, string> = { cached: "캐시", faq_direct: "FAQ 직반환", generated: "AI 생성", unanswerable: "미해결", error: "오류" };
 
 export function AskPanel({ recent }: { recent: { id: string; question: string; stage: string | null; verdict: string | null; createdAt: string }[] }) {
@@ -17,7 +19,17 @@ export function AskPanel({ recent }: { recent: { id: string; question: string; s
       <div className="space-y-4">
         <form action={act} className="space-y-2">
           <Textarea name="question" rows={3} placeholder="예: 감사 로그는 Team 플랜에도 있나요?" />
-          <Button type="submit" size="sm" disabled={pending}>{pending ? "답변 중…" : "질문"}</Button>
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={pending}>{pending ? "답변 중…" : "질문"}</Button>
+            <label className="text-xs text-muted-foreground" title="질문자 플랜(v0 테스트용). 후보를 제외하지 않고 순서와 안내 문구에만 반영합니다 (RV-45)">질문자 플랜
+              <select name="plan" defaultValue="" className="ml-1 rounded border bg-background px-1 py-0.5">
+                <option value="">미설정</option>
+                <option value="team">Team</option>
+                <option value="enterprise">Enterprise</option>
+                <option value="bedrock">Bedrock</option>
+              </select>
+            </label>
+          </div>
           {state?.error && <p className="text-sm text-destructive">{state.error}</p>}
         </form>
         {r && <Result r={r} />}
@@ -47,6 +59,7 @@ function Result({ r }: { r: NonNullable<AskState>["result"] & object }) {
     <Card>
       <CardHeader className="flex-row flex-wrap items-center gap-2 space-y-0 pb-2">
         <Badge variant={ok ? "default" : "destructive"}>{STAGE_LABEL[r.stage]}</Badge>
+        {r.tier && <Badge variant={r.tier === "A" ? "default" : r.tier === "B" ? "secondary" : "destructive"} title="인용한 출처 중 가장 낮은 등급 (RV-48)">답변 등급 {TIER_LABEL[r.tier]}</Badge>}
         <span className="text-xs text-muted-foreground">토큰 {r.tokensIn}/{r.tokensOut} · ${r.usd.toFixed(4)} {r.reason ? `· 사유 ${r.reason}` : ""}</span>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
@@ -57,7 +70,9 @@ function Result({ r }: { r: NonNullable<AskState>["result"] & object }) {
             <div className="mb-1 font-medium">출처</div>
             {r.citations.map((c) => (
               <div key={c.n} className="py-0.5">
-                [{c.n}] {c.title} <span className="text-muted-foreground">· {c.filename ?? "—"} p.{c.pageNo ?? "—"} · 시효 {c.validFrom ?? "—"}</span>
+                [{c.n}] {c.title}{" "}
+                {c.tier && <Badge variant={c.tier === "A" ? "default" : c.tier === "B" ? "secondary" : "destructive"} className="mr-1">{c.tier}</Badge>}
+                <span className="text-muted-foreground">· {c.filename ?? "—"} p.{c.pageNo ?? "—"} · 기준 {c.validFrom ?? "—"}{c.verifiedAt ? ` · 확인 ${c.verifiedAt}` : ""}{c.fresh ? ` · ${FRESH_LABEL[c.fresh]}` : ""}{c.reconfirmPending ? " · 원문 갱신, 재확인 중" : ""}</span>
                 {c.officialRefs.length > 0 && (
                   <div className="ml-4 text-muted-foreground">
                     공식: {c.officialRefs.map((o) => <a key={o.code} className="underline mr-2" href={o.url} target="_blank" rel="noreferrer">{o.code} {o.title}</a>)}

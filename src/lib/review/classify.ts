@@ -21,6 +21,8 @@ export type Classifiable = {
   maskHints: unknown;
   confidence: number | null;
   meta: unknown;
+  /** RV-44: 비어 있으면 "미지정". 일괄 승인에서 제외하고 사람이 플랜을 확정하게 한다. */
+  appliesTo: string[];
 };
 
 /** 답 안에 "아직 확정 안 됨"을 뜻하는 문구가 있으면 사람이 봐야 한다. */
@@ -49,6 +51,7 @@ export function classifyCandidate(c: Classifiable): Batch {
   if (c.needsValidityTag) return "check";
   if (Array.isArray(c.maskHints) && c.maskHints.length > 0) return "check";
   if (hasPlaceholder(c.question)) return "check";
+  if (c.appliesTo.length === 0) return "check";
   if (m.reviewNote) return "check";
   if (UNSETTLED.test(c.answer)) return "check";
   if (c.confidence == null || c.confidence < bulkMinConfidence()) return "check";

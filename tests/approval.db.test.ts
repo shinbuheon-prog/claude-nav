@@ -45,7 +45,7 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
 
   // confidence 0.9: 일괄 승인 분류는 신뢰도 하한(0.8)을 요구한다. 단건 승인 테스트에는 영향이 없다.
   const cand = (aid: string, over: Record<string, unknown> = {}) =>
-    prisma.qaCandidate.create({ data: { assetId: aid, pageNo: 1, question: baseEdits.question, answer: baseEdits.answer, category: "보안", confidence: 0.9, ...over } });
+    prisma.qaCandidate.create({ data: { assetId: aid, pageNo: 1, question: baseEdits.question, answer: baseEdits.answer, category: "보안", confidence: 0.9, appliesTo: ["enterprise"], ...over } });
   const publishedFrom = (aid: string) => prisma.content.count({ where: { sourceAssetId: aid } });
 
   beforeAll(async () => {
@@ -109,11 +109,16 @@ describe.skipIf(!enabled)("승인 게이트: 실제 DB", () => {
     await cand(bulkAssetId, { question: "병합 권장 항목인가요?", meta: { verdict: "✅", reviewNote: "Q22와 중복 — 병합 권장" } });
     await cand(bulkAssetId, { question: "확정되지 않은 항목인가요?", answer: "증액 승인 흐름은 조건 확인 중입니다." });
     await cand(bulkAssetId, { question: "신뢰도가 낮은 항목인가요?", confidence: 0.3 });
+    // RV-44: 적용 플랜이 미지정인 건은 일괄 승인에서 제외한다
+    await cand(bulkAssetId, { question: "적용 플랜이 정해지지 않은 항목인가요?", appliesTo: [] });
     const r = await bulkApprove(bulkAssetId);
     expect(r.ok).toBe(2);
-    expect(r.skipped).toBe(8);
-    expect(r.flaggedExcluded).toBe(8);
+    expect(r.skipped).toBe(9);
+    expect(r.flaggedExcluded).toBe(9);
     expect(await publishedFrom(bulkAssetId)).toBe(2);
+    // 승인된 FAQ에는 후보의 메타가 그대로 넘어간다 (RV-43)
+    const gold = await prisma.content.findMany({ where: { sourceAssetId: bulkAssetId } });
+    expect(gold.every((g) => g.appliesTo.join() === "enterprise" && g.articleType === "faq" && g.audience === "both")).toBe(true);
   });
 
   it("DB 트리거: 사람 역할이 아니면 Gold 게시를 거부한다 (P2)", async () => {

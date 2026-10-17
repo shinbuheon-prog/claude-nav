@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { cacheKey, normalizeQuestion, tokenize } from "../src/lib/ask/normalize";
 import { validateCitations, renderAnswer, validityNotice } from "../src/lib/ask/answer";
-import { recencyScore, scoreRow } from "../src/lib/ask/retrieve";
+import { scoreRow } from "../src/lib/ask/retrieve";
+import { freshnessScore } from "../src/lib/trust";
 import { codesForQuestion, parseQNums } from "../src/lib/ask/official";
 
 // F1-37: 크레딧 없이도 검증할 수 있는 순수 함수들.
@@ -50,14 +51,26 @@ describe("F1-28 시효 문구", () => {
 
 describe("F1-31 후보 점수", () => {
   const now = new Date("2026-10-16");
-  it("시효 최신성은 0~1", () => {
-    expect(recencyScore(new Date("2026-10-16"), now)).toBeCloseTo(1, 2);
-    expect(recencyScore(new Date("2024-01-01"), now)).toBe(0);
-    expect(recencyScore(null, now)).toBe(0.5);
+  it("최신성은 검토 주기 대비 경과 비율의 연속값 0~1 (RV-58)", () => {
+    expect(freshnessScore(0)).toBe(1);
+    expect(freshnessScore(1)).toBe(0.5);
+    expect(freshnessScore(2)).toBe(0);
+    expect(freshnessScore(5)).toBe(0);
+    expect(freshnessScore(null)).toBe(0.5);
   });
   it("가중합 = 제목 0.5 + 토큰 0.3 + 시효 0.2", () => {
-    const c = scoreRow({ id: "x", title: "t", body_md: "b", category: null, valid_from: new Date("2026-10-16"), source_refs: [], official_refs: [], sim_title: 1, hit: 2 }, 2, now);
+    const c = scoreRow({ id: "x", title: "t", body_md: "b", category: null, valid_from: new Date("2026-10-16"), source_refs: [], official_refs: [], applies_to: [], sim_title: 1, hit: 2 }, 2, now);
     expect(c.score).toBeCloseTo(1.0, 3);
+  });
+  it("질문자 플랜은 순서에만 더한다: 맞으면 가산, 다르면 0, 후보는 빠지지 않는다 (RV-45)", () => {
+    const base = { id: "x", title: "t", body_md: "b", category: null, valid_from: new Date("2026-10-16"), source_refs: [], official_refs: [], sim_title: 1, hit: 2 };
+    const same = scoreRow({ ...base, applies_to: ["team"] }, 2, now, "team");
+    const other = scoreRow({ ...base, applies_to: ["enterprise"] }, 2, now, "team");
+    const none = scoreRow({ ...base, applies_to: [] }, 2, now, "team");
+    expect(same.score).toBeGreaterThan(none.score);
+    expect(none.score).toBeGreaterThan(other.score);
+    expect(other.score).toBeCloseTo(1.0, 3); // 다른 플랜이어도 기본 점수는 그대로 남는다
+    expect(scoreRow({ ...base, applies_to: ["enterprise"] }, 2, now).score).toBeCloseTo(1.0, 3); // 플랜 미설정이면 영향 없음
   });
 });
 

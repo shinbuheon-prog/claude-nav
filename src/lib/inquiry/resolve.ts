@@ -2,6 +2,7 @@ import { prisma } from "../db";
 import { OPERATOR } from "../operator";
 import { findMaskHints } from "../masking";
 import { findValidityHints } from "../validity";
+import { suggestMeta } from "../review/meta";
 
 /** 미해결 질문(F1·F5) 운영자 액션과 사람 판정. 승인 파이프라인(review)과 같은 후보 테이블을 쓰지만 진입 경로가 다르다. */
 
@@ -27,6 +28,7 @@ export async function inquiryToCandidate(inquiryId: string, answer: string, cate
       needsValidityTag: validity.length > 0,
       validityHints: validity,
       maskHints: findMaskHints(full),
+      ...suggestMeta(inq.question, answer, category),
     },
   });
   await prisma.inquiry.update({ where: { id: inquiryId }, data: { status: "answered", resolution: { action: "to_candidate", targetId: cand.id, at: new Date().toISOString() } } });

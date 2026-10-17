@@ -54,3 +54,4 @@ docs/deck/_render/
 # 마스킹 사전·임시 파싱 결과 (2026-10-16)
 data/mask/
 data/tmp/
+data/logs/

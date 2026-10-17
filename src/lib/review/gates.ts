@@ -1,5 +1,6 @@
 import { findMaskHints } from "../masking";
 import { hasPlaceholder } from "./classify";
+import { normalizeMeta } from "./meta";
 
 /**
  * 승인 게이트 (P2·P4: 문서가 아니라 장치로 막는다). DB를 읽지 않는 순수 함수라 테스트하기 쉽다.
@@ -16,6 +17,10 @@ export type GateEdits = {
   validFrom: string | null;
   maskConfirmed: boolean;
   validityConfirmed: boolean;
+  /** RV-43: 값이 주어졌을 때만 허용 목록을 검사한다. 미지정(빈 appliesTo)도 개별 승인에서는 허용 (RV-44). */
+  articleType?: string;
+  audience?: string;
+  appliesTo?: string[];
 };
 
 /** YYYY-MM-DD 형식이면서 실제로 존재하는 날짜인지. */
@@ -34,6 +39,10 @@ export function checkApprovalGates(c: GateCandidate, e: GateEdits): string | nul
   if (e.validFrom && !isValidIsoDate(e.validFrom)) return "valid_from 날짜 형식이 올바르지 않습니다. YYYY-MM-DD로 입력하세요.";
   if (hasPlaceholder(e.question)) return "질문 문장을 먼저 복원하세요.";
   if (!e.question.trim() || !e.answer.trim()) return "질문과 답이 비어 있습니다.";
+  if (e.articleType !== undefined || e.audience !== undefined || e.appliesTo !== undefined) {
+    const m = normalizeMeta({ articleType: e.articleType ?? "faq", audience: e.audience ?? "both", appliesTo: e.appliesTo ?? [] });
+    if (!m.ok) return m.reason;
+  }
   const remaining = findMaskHints(`${e.question}\n${e.answer}`);
   if (remaining.length) return `마스킹 후보가 남아 있습니다: ${remaining.map((h) => h.value).join(", ")}`;
   return null;

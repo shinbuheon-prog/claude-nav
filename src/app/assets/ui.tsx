@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { bulkApproveAction, decomposeAction, importOfficialAction, importQa76Action, ingestPathAction, uploadAction, type ActionResult } from "../actions";
+import { assignPlanAction, bulkApproveAction, checkDocsAction, ignoreDocCandidateAction, decomposeAction, importOfficialAction, importQa76Action, ingestPathAction, uploadAction, type ActionResult } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,9 +59,10 @@ export function IngestForms() {
   );
 }
 
-export function AssetRowActions({ assetId, status, pending, bulk, aiReady }: { assetId: string; status: string; pending: number; bulk: number; aiReady: boolean }) {
+export function AssetRowActions({ assetId, status, pending, bulk, unspecified, aiReady }: { assetId: string; status: string; pending: number; bulk: number; unspecified: number; aiReady: boolean }) {
   const [msg, setMsg] = useState<ActionResult | null>(null);
   const [busy, start] = useTransition();
+  const [plan, setPlan] = useState("enterprise");
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-1">
@@ -76,6 +77,18 @@ export function AssetRowActions({ assetId, status, pending, bulk, aiReady }: { a
           </Button>
         )}
       </div>
+      {unspecified > 0 && (
+        <div className="flex items-center gap-1 text-xs" title="본문에 플랜이 적혀 있지 않은 대기 후보입니다. 운영자가 플랜을 정하면 일괄 승인 대상으로 넘어갈 수 있습니다 (RV-44)">
+          <span className="text-muted-foreground">적용 플랜 미지정 {unspecified}건 →</span>
+          <select value={plan} onChange={(e) => setPlan(e.target.value)} className="rounded border bg-background px-1 py-0.5">
+            <option value="enterprise">Enterprise</option>
+            <option value="team">Team</option>
+            <option value="bedrock">Bedrock</option>
+            <option value="all">전체 플랜</option>
+          </select>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => start(async () => setMsg(await assignPlanAction(assetId, plan)))}>지정</Button>
+        </div>
+      )}
       {pending > 0 && (
         <a className="text-xs underline text-muted-foreground" href={`/review?asset=${assetId}${bulk > 0 && pending > bulk ? "&batch=check" : ""}`}>
           {pending > bulk ? `나머지 ${pending - bulk}건은 검수 큐에서 개별 확인` : "검수 큐에서 보기"}
@@ -83,5 +96,28 @@ export function AssetRowActions({ assetId, status, pending, bulk, aiReady }: { a
       )}
       <Msg r={msg} />
     </div>
+  );
+}
+
+/** RV-42 "지금 확인": 건너뛰던 문서도 다시 시도한다. 호스트당 1초 간격이라 30초쯤 걸린다. */
+export function CheckDocsButton() {
+  const [msg, setMsg] = useState<ActionResult | null>(null);
+  const [busy, start] = useTransition();
+  return (
+    <div className="flex items-center gap-2">
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => start(async () => setMsg(await checkDocsAction()))}>
+        {busy ? "확인 중… (30초쯤)" : "지금 확인"}
+      </Button>
+      <Msg r={msg} />
+    </div>
+  );
+}
+
+export function IgnoreCandidateButton({ id }: { id: string }) {
+  const [busy, start] = useTransition();
+  return (
+    <button type="button" className="shrink-0 underline text-muted-foreground" disabled={busy} onClick={() => start(async () => { await ignoreDocCandidateAction(id); })}>
+      무시
+    </button>
   );
 }

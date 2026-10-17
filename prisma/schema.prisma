@@ -61,19 +61,20 @@ model Tenant {
   name            String
   planTier        String   @map("plan_tier") // starter | growth | scale (BILLING.md)
   seatCount       Int      @map("seat_count")
+  claudePlan      String?  @map("claude_plan") // team | enterprise | bedrock (RV-45). 미설정 허용
   retentionMonths Int      @default(13) @map("retention_months")
   logOptin        Boolean  @default(false) @map("log_optin") // F4 ③ 대화 로그 수집 동의
   status          String   @default("active") // active | readonly | suspended
   createdAt       DateTime @default(now()) @map("created_at")
 
-  users         User[]
-  contents      Content[]
-  assets        Asset[]
-  inquiries     Inquiry[]
-  usageUploads  UsageUpload[]
-  auditEvents   AuditEvent[]
-  subscription  Subscription?
-  analyticsKey  AnalyticsKey?
+  users        User[]
+  contents     Content[]
+  assets       Asset[]
+  inquiries    Inquiry[]
+  usageUploads UsageUpload[]
+  auditEvents  AuditEvent[]
+  subscription Subscription?
+  analyticsKey AnalyticsKey?
 
   @@map("tenants")
 }
@@ -119,9 +120,13 @@ model Content {
   validFrom       DateTime?     @map("valid_from") // 시효 정보(단가·한도·모델)가 있을 때
   supersededBy    String?       @map("superseded_by") @db.Uuid
   tags            String[]
-  category        String?       // 76문항 8장: 계약구조|지원|기능|보안|이관|시트|과금|청구 (R2-10)
+  category        String? // 76문항 8장: 계약구조|지원|기능|보안|이관|시트|과금|청구 (R2-10)
   sourceRefs      Json?         @map("source_refs") // [{assetId, pageNo, filename}] — 출처 필수 (Domain Rule)
   officialRefs    String[]      @default([]) @map("official_refs") // official_docs.code 배열 (F1-33)
+  articleType     String        @default("faq") @map("article_type") // how_to | troubleshooting | faq | known_issue | reference (RV-43)
+  audience        String        @default("both") // admin | member | both
+  appliesTo       String[]      @default([]) @map("applies_to") // team | enterprise | bedrock | all. 빈 배열 = 미지정 (RV-44)
+  verifiedAt      DateTime?     @map("verified_at") // 마지막 확인일. valid_from(정보 기준일)과 별개 (RV-54)
   authorId        String?       @map("author_id") @db.Uuid
   publishedBy     String?       @map("published_by") // v0: 'cm_operator'
   publishedAt     DateTime?     @map("published_at")
@@ -131,16 +136,17 @@ model Content {
   tenant     Tenant?            @relation(fields: [tenantId], references: [id])
   embeddings ContentEmbedding[]
   promotions Promotion[]
+  reconfirms ContentReconfirm[]
 
   @@index([tenantId, type, status])
   @@map("contents")
 }
 
 model ContentEmbedding {
-  contentId      String                       @map("content_id") @db.Uuid
-  chunkIdx       Int                          @map("chunk_idx")
-  chunkText      String                       @map("chunk_text")
-  embeddingModel String                       @map("embedding_model")
+  contentId      String                      @map("content_id") @db.Uuid
+  chunkIdx       Int                         @map("chunk_idx")
+  chunkText      String                      @map("chunk_text")
+  embeddingModel String                      @map("embedding_model")
   embedding      Unsupported("vector(1024)")
 
   content Content @relation(fields: [contentId], references: [id], onDelete: Cascade)
@@ -150,17 +156,17 @@ model ContentEmbedding {
 }
 
 model Asset {
-  id         String   @id @default(uuid()) @db.Uuid
-  tenantId   String?  @map("tenant_id") @db.Uuid
-  s3Key      String   @map("s3_key")
+  id         String    @id @default(uuid()) @db.Uuid
+  tenantId   String?   @map("tenant_id") @db.Uuid
+  s3Key      String    @map("s3_key")
   filename   String
-  kind       String   // pdf | pptx | docx | md | txt | csv
-  pageCount  Int?     @map("page_count")
+  kind       String // pdf | pptx | docx | md | txt | csv
+  pageCount  Int?      @map("page_count")
   docDate    DateTime? @map("doc_date") @db.Date // 파일명 _YYYY.MM.DD → valid_from 기본값 (R2-16)
-  status     String   @default("uploaded") // uploaded | parsed | decomposed | failed
+  status     String    @default("uploaded") // uploaded | parsed | decomposed | failed
   error      String?
-  uploadedBy String?  @map("uploaded_by") // v0: 'cm_operator' (uuid 아님)
-  createdAt  DateTime @default(now()) @map("created_at")
+  uploadedBy String?   @map("uploaded_by") // v0: 'cm_operator' (uuid 아님)
+  createdAt  DateTime  @default(now()) @map("created_at")
 
   tenant     Tenant?       @relation(fields: [tenantId], references: [id])
   pages      AssetPage[]
@@ -193,7 +199,10 @@ model QaCandidate {
   needsValidityTag Boolean         @default(false) @map("needs_validity_tag")
   validityHints    Json?           @map("validity_hints") // 감지된 단가·한도·모델명 문자열
   maskHints        Json?           @map("mask_hints") // 고객사명·담당자명·이메일·전화 후보 (R1-5)
-  meta             Json?           // {qNums:[..], chapter, verdict, originalLabel, draftBy:"claude"|null, reviewNote} — 76문항 출처 번호 보존 (F1-33)
+  articleType      String          @default("faq") @map("article_type") // 규칙 제안값, 승인 화면에서 확정 (RV-44)
+  audience         String          @default("both")
+  appliesTo        String[]        @default([]) @map("applies_to")
+  meta             Json? // {qNums:[..], chapter, verdict, originalLabel, draftBy:"claude"|null, reviewNote} — 76문항 출처 번호 보존 (F1-33)
   status           CandidateStatus @default(pending)
   mergedIntoId     String?         @map("merged_into_id") @db.Uuid // R2-14 병합 시 대상 content
   contentId        String?         @map("content_id") @db.Uuid // 승인 시 생성된 content
@@ -213,21 +222,102 @@ model OfficialDoc {
   title       String
   code        String?   @unique // 76문항 근거 인덱스 코드 R-n · P-n · E-n (F1-33). v0는 링크만
   relatedQ    Int[]     @default([]) @map("related_q") // 인덱스 표의 "관련 문항"
-  tier        String?   // verified(원문 대조) | listed(존재 확인)
+  tier        String? // verified(원문 대조) | listed(존재 확인)
   summaryMd   String?   @map("summary_md") // v1 크롤 후 채움
   contentHash String?   @map("content_hash")
   lastFetched DateTime? @map("last_fetched")
+  watch       Boolean   @default(true) // false = 고정 근거(아카이브 판). 감시하지 않는다 (RV-57)
+  failCount   Int       @default(0) @map("fail_count") // 연속 수집 실패 횟수. 3회면 건너뜀 (RV-38)
+  lastError   String?   @map("last_error")
+  effectiveOn String?   @map("effective_on") // 약관류의 "Effective <날짜>" 문구 (RV-57)
 
   embeddings OfficialDocEmbedding[]
+  snapshots  OfficialDocSnapshot[]
+  changes    OfficialDocChange[]
 
   @@map("official_docs")
 }
 
+/// RV-40: 문서별 수집본. 최근 3판은 본문, 이전은 해시만. 첫 수집이 기준선(isBaseline)
+model OfficialDocSnapshot {
+  id          String   @id @default(uuid()) @db.Uuid
+  docId       String   @map("doc_id") @db.Uuid
+  contentHash String   @map("content_hash")
+  body        String? // 오래된 판은 null (해시만 보존)
+  bytes       Int
+  isBaseline  Boolean  @default(false) @map("is_baseline")
+  fetchedAt   DateTime @default(now()) @map("fetched_at")
+
+  doc OfficialDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@index([docId, fetchedAt])
+  @@map("official_doc_snapshots")
+}
+
+/// RV-53: 변경 이벤트. 숫자 변경 목록은 diff 강조용
+model OfficialDocChange {
+  id            String   @id @default(uuid()) @db.Uuid
+  docId         String   @map("doc_id") @db.Uuid
+  fromHash      String   @map("from_hash")
+  toHash        String   @map("to_hash")
+  addedLines    Int      @map("added_lines")
+  removedLines  Int      @map("removed_lines")
+  numberChanges Json?    @map("number_changes") // {added:[..], removed:[..]}
+  diffText      String?  @map("diff_text") // 줄 단위 diff (변경 줄만, 최대 길이 제한)
+  detectedAt    DateTime @default(now()) @map("detected_at")
+
+  doc        OfficialDoc        @relation(fields: [docId], references: [id], onDelete: Cascade)
+  reconfirms ContentReconfirm[]
+
+  @@index([docId, detectedAt])
+  @@map("official_doc_changes")
+}
+
+/// RV-53: FAQ × 변경 이벤트. pending이 하나라도 있으면 그 FAQ는 "재확인 필요"
+model ContentReconfirm {
+  id        String    @id @default(uuid()) @db.Uuid
+  contentId String    @map("content_id") @db.Uuid
+  changeId  String    @map("change_id") @db.Uuid
+  status    String    @default("pending") // pending | cleared | superseded
+  clearedBy String?   @map("cleared_by")
+  clearedAt DateTime? @map("cleared_at")
+  note      String?
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  content Content           @relation(fields: [contentId], references: [id], onDelete: Cascade)
+  change  OfficialDocChange @relation(fields: [changeId], references: [id], onDelete: Cascade)
+
+  @@unique([contentId, changeId])
+  @@index([status])
+  @@map("content_reconfirm")
+}
+
+/// RV-39: llms.txt에서 발견한 신규 공식 문서 후보. 자동 인용·FAQ 생성 없음
+model OfficialDocCandidate {
+  id           String   @id @default(uuid()) @db.Uuid
+  url          String   @unique
+  title        String
+  section      String // Team and Enterprise plans | Identity management | Claude Cowork
+  status       String   @default("new") // new | adopted | ignored
+  discoveredAt DateTime @default(now()) @map("discovered_at")
+
+  @@map("official_doc_candidates")
+}
+
+/// RV-52: 일별 지표 스냅샷. 정정·폐기가 과거 추이를 바꾸지 않게 그날 값을 굳힌다
+model InsightSnapshot {
+  day     DateTime @id @db.Date
+  metrics Json // 지표 키 → 값. 값이 없으면 키 자체를 넣지 않는다 (추정치 생성 금지)
+  at      DateTime @default(now())
+
+  @@map("insight_snapshots")
+}
+
 model OfficialDocEmbedding {
-  docId          String                       @map("doc_id") @db.Uuid
-  chunkIdx       Int                          @map("chunk_idx")
-  chunkText      String                       @map("chunk_text")
-  embeddingModel String                       @map("embedding_model")
+  docId          String                      @map("doc_id") @db.Uuid
+  chunkIdx       Int                         @map("chunk_idx")
+  chunkText      String                      @map("chunk_text")
+  embeddingModel String                      @map("embedding_model")
   embedding      Unsupported("vector(1024)")
 
   doc OfficialDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
@@ -238,24 +328,24 @@ model OfficialDocEmbedding {
 
 /// F1 문의창구 · F5 FAQ 미해결 질문
 model Inquiry {
-  id           String        @id @default(uuid()) @db.Uuid
-  tenantId     String?       @map("tenant_id") @db.Uuid // v0: NULL (공용·단일 운영자)
-  userId       String?       @map("user_id") @db.Uuid // v0: NULL
-  question     String
-  cacheKey     String?       @map("cache_key") // F1-30 정규화 해시
-  answerMd     String?       @map("answer_md")
-  citations    Json?         // [{n, contentId, title, filename, pageNo, validFrom, officialRefs:[{code,title,url}]}]
-  stage        String?       // F1-21: faq_direct | generated | cached | unanswerable | error
-  candidates   Json?         // F1-27: 후보 20건 [{contentId, title, score, simTitle, tokenRatio}]
-  tokensIn     Int?          @map("tokens_in")
-  tokensOut    Int?          @map("tokens_out")
-  costUsd      Decimal?      @map("cost_usd") @db.Decimal(12, 6)
-  verdict      String?       // F1-35: correct | incorrect | hold
-  verdictNote  String?       @map("verdict_note")
-  resolution   Json?         // F1-34: {action: to_candidate|link_existing|discard, targetId?, note?, at}
-  status       InquiryStatus
-  escalatedTo  Role?         @map("escalated_to")
-  createdAt    DateTime      @default(now()) @map("created_at")
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String?       @map("tenant_id") @db.Uuid // v0: NULL (공용·단일 운영자)
+  userId      String?       @map("user_id") @db.Uuid // v0: NULL
+  question    String
+  cacheKey    String?       @map("cache_key") // F1-30 정규화 해시
+  answerMd    String?       @map("answer_md")
+  citations   Json? // [{n, contentId, title, filename, pageNo, validFrom, officialRefs:[{code,title,url}]}]
+  stage       String? // F1-21: faq_direct | generated | cached | unanswerable | error
+  candidates  Json? // F1-27: 후보 20건 [{contentId, title, score, simTitle, tokenRatio}]
+  tokensIn    Int?          @map("tokens_in")
+  tokensOut   Int?          @map("tokens_out")
+  costUsd     Decimal?      @map("cost_usd") @db.Decimal(12, 6)
+  verdict     String? // F1-35: correct | incorrect | hold
+  verdictNote String?       @map("verdict_note")
+  resolution  Json? // F1-34: {action: to_candidate|link_existing|discard, targetId?, note?, at}
+  status      InquiryStatus
+  escalatedTo Role?         @map("escalated_to")
+  createdAt   DateTime      @default(now()) @map("created_at")
 
   tenant Tenant? @relation(fields: [tenantId], references: [id])
 
@@ -288,7 +378,7 @@ model UsageRow {
   date         DateTime @db.Date
   userEmail    String?  @map("user_email")
   dept         String?
-  product      String?  // chat | claude_code | cowork | chat_cowork_unified | ...
+  product      String? // chat | claude_code | cowork | chat_cowork_unified | ...
   model        String?
   inputTokens  BigInt?  @map("input_tokens")
   outputTokens BigInt?  @map("output_tokens")
@@ -333,11 +423,11 @@ model AuditEvent {
 }
 
 model Subscription {
-  tenantId   String    @id @map("tenant_id") @db.Uuid
+  tenantId   String   @id @map("tenant_id") @db.Uuid
   tier       String
-  startedAt  DateTime  @map("started_at") @db.Date
-  renewAt    DateTime  @map("renew_at") @db.Date
-  invoiceRef String?   @map("invoice_ref")
+  startedAt  DateTime @map("started_at") @db.Date
+  renewAt    DateTime @map("renew_at") @db.Date
+  invoiceRef String?  @map("invoice_ref")
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 

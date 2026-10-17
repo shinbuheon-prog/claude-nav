@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import { tokenize } from "./normalize";
+import { planFit } from "../review/meta";
+import { contentTier, freshness, freshnessScore, type FreshStage, type Tier } from "../trust";
 
 export type Candidate = {
   contentId: string;
@@ -10,6 +12,11 @@ export type Candidate = {
   validFrom: string | null;
   sourceRefs: { assetId: string; pageNo: number; filename: string }[];
   officialRefs: string[];
+  appliesTo: string[];
+  verifiedAt: string | null;
+  tier: Tier; // RV-46·60
+  fresh: FreshStage; // RV-58
+  reconfirmPending: boolean;
   simTitle: number;
   tokenRatio: number;
   recency: number;
@@ -20,6 +27,8 @@ const W = {
   title: num("ASK_W_TITLE", 0.5),
   tokens: num("ASK_W_TOKENS", 0.3),
   recency: num("ASK_W_RECENCY", 0.2),
+  /** RV-45: 질문자 플랜과의 적합도. 후보를 빼지 않고 순서에만 더한다. */
+  plan: num("ASK_W_PLAN", 0.1),
 };
 function num(k: string, d: number) {
   const v = Number(process.env[k]);
@@ -28,30 +37,35 @@ function num(k: string, d: number) {
 
 type Row = {
   id: string; title: string; body_md: string; category: string | null; valid_from: Date | null;
-  source_refs: unknown; official_refs: string[]; sim_title: number; hit: number;
+  source_refs: unknown; official_refs: string[]; applies_to: string[] | null; sim_title: number; hit: number;
+  verified_at?: Date | null; source_kind?: string | null; reconfirm_pending?: number | null;
 };
 
 /** F1-21 ①: 전문검색 + trigram으로 후보 20건. F1-31: 가중합 점수로 정렬. 순수 SQL + 순수 함수라 테스트하기 쉽다. */
-export async function retrieve(question: string, limit = 20): Promise<Candidate[]> {
+export async function retrieve(question: string, limit = 20, userPlan?: string | null): Promise<Candidate[]> {
   const tokens = tokenize(question);
   const tokenArr = tokens.length ? tokens : [question.trim()];
   const rows = await prisma.$queryRaw<Row[]>(Prisma.sql`
     WITH q AS (SELECT ${question}::text AS text, ${tokenArr}::text[] AS toks)
-    SELECT c.id, c.title, c.body_md, c.category, c.valid_from, c.source_refs, c.official_refs,
+    SELECT c.id, c.title, c.body_md, c.category, c.valid_from, c.source_refs, c.official_refs, c.applies_to, c.verified_at, a.kind AS source_kind,
+           (SELECT count(*) FROM content_reconfirm r WHERE r.content_id = c.id AND r.status = 'pending')::int AS reconfirm_pending,
            word_similarity(q.text, c.title) AS sim_title,
            (SELECT count(*) FROM unnest(q.toks) t WHERE (c.title || ' ' || c.body_md) ILIKE '%' || t || '%')::float AS hit
-    FROM contents c, q
+    FROM contents c LEFT JOIN assets a ON a.id = c.source_asset_id, q
     WHERE c.status = 'published' AND c.type = 'faq'
     ORDER BY GREATEST(word_similarity(q.text, c.title), word_similarity(q.text, left(c.body_md, 600))) DESC
     LIMIT ${limit * 2}`);
-  const scored = rows.map((r) => scoreRow(r, tokenArr.length));
+  const scored = rows.map((r) => scoreRow(r, tokenArr.length, new Date(), userPlan));
   return scored.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
 /** 순수 함수: 점수 계산 (단위 테스트 대상). */
-export function scoreRow(r: Row, tokenCount: number, now = new Date()): Candidate {
+export function scoreRow(r: Row, tokenCount: number, now = new Date(), userPlan?: string | null): Candidate {
   const tokenRatio = tokenCount ? Math.min(1, Number(r.hit) / tokenCount) : 0;
-  const recency = recencyScore(r.valid_from, now);
+  const reconfirmPending = Number(r.reconfirm_pending ?? 0) > 0;
+  // RV-58: 카테고리별 검토 주기 대비 경과 비율을 연속값으로 정렬에 반영한다. 재확인 대기 중이면 항상 오래됨.
+  const fr = freshness({ verifiedAt: r.verified_at, validFrom: r.valid_from, category: r.category, reconfirmPending, now });
+  const recency = reconfirmPending ? 0 : freshnessScore(fr.ratio);
   const simTitle = Number(r.sim_title) || 0;
   return {
     contentId: r.id,
@@ -61,16 +75,14 @@ export function scoreRow(r: Row, tokenCount: number, now = new Date()): Candidat
     validFrom: r.valid_from ? r.valid_from.toISOString().slice(0, 10) : null,
     sourceRefs: (Array.isArray(r.source_refs) ? r.source_refs : []) as Candidate["sourceRefs"],
     officialRefs: r.official_refs ?? [],
+    appliesTo: r.applies_to ?? [],
+    verifiedAt: r.verified_at ? r.verified_at.toISOString().slice(0, 10) : null,
+    tier: contentTier({ officialRefs: r.official_refs ?? [], sourceKind: r.source_kind, reconfirmPending }),
+    fresh: fr.stage,
+    reconfirmPending,
     simTitle,
     tokenRatio,
     recency,
-    score: W.title * simTitle + W.tokens * tokenRatio + W.recency * recency,
+    score: W.title * simTitle + W.tokens * tokenRatio + W.recency * recency + (userPlan ? W.plan * planFit(userPlan, r.applies_to ?? []) : 0),
   };
-}
-
-/** 시효 최신성: 2년 이상 지났으면 0, 오늘이면 1 (선형). */
-export function recencyScore(validFrom: Date | null, now = new Date()): number {
-  if (!validFrom) return 0.5;
-  const days = (now.getTime() - validFrom.getTime()) / 86_400_000;
-  return Math.max(0, Math.min(1, 1 - days / 730));
 }

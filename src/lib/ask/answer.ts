@@ -76,11 +76,21 @@ export function renderAnswer(sentences: { text: string; cites: number[] }[]): st
   return sentences.map((s) => `${s.text} ${s.cites.map((n) => `[${n}]`).join("")}`).join(" ");
 }
 
-/** F1-28 시효 문구 */
-export function validityNotice(validFroms: (string | null)[], priceChangeDate = process.env.PRICE_CHANGE_DATE ?? "2026-09-16"): string {
-  const dates = validFroms.filter((d): d is string => !!d).sort();
-  if (!dates.length) return "";
-  let note = `이 답은 ${dates[0]} 기준 정보입니다.`;
-  if (dates[0] < priceChangeDate) note += " 단가·한도는 재확인이 필요합니다.";
+/** 화면에 보일 날짜 정보. 문자열 하나(valid_from)만 줘도 된다. */
+export type DateInfo = string | null | { validFrom: string | null; verifiedAt?: string | null };
+
+/**
+ * F1-28 시효 문구. 가장 이른 정보 기준일을 쓰고, 마지막 확인일(verified_at)이 있으면 함께 보인다 (RV-54).
+ * 단가 변경일 이전이면 "재확인 필요"를 붙이되, 변경일 이후에 확인했다면 붙이지 않는다.
+ */
+export function validityNotice(items: DateInfo[], priceChangeDate = process.env.PRICE_CHANGE_DATE ?? "2026-09-16"): string {
+  const rows = items
+    .map((i) => (i !== null && typeof i === "object" ? { validFrom: i.validFrom, verifiedAt: i.verifiedAt ?? null } : { validFrom: i, verifiedAt: null }))
+    .filter((r): r is { validFrom: string; verifiedAt: string | null } => !!r.validFrom)
+    .sort((a, b) => a.validFrom.localeCompare(b.validFrom));
+  if (!rows.length) return "";
+  const o = rows[0];
+  let note = `이 답은 ${o.validFrom} 기준 정보입니다${o.verifiedAt ? `(공식 문서 확인 ${o.verifiedAt})` : ""}.`;
+  if ((o.verifiedAt ?? o.validFrom) < priceChangeDate) note += " 단가·한도는 재확인이 필요합니다.";
   return note;
 }

@@ -7,6 +7,7 @@ import { decomposePages } from "../ai/decompose";
 import { findMaskHints } from "../masking";
 import { findValidityHints } from "../validity";
 import { stripInternalRefs } from "../internalRefs";
+import { suggestMeta } from "../review/meta";
 
 /** Bronze → Silver: 파일 등록, 페이지 파싱, AI 분해, 직접 들여오기. 승인은 review 모듈의 몫이다. */
 
@@ -68,6 +69,7 @@ export async function decomposeAsset(assetId: string) {
         needsValidityTag: d.needs_validity_tag,
         validityHints: d.validity_hints,
         maskHints: d.mask_hints,
+        ...suggestMeta(d.question, d.answer, d.category),
       })),
     });
   }
@@ -116,6 +118,7 @@ export async function importQa76(absPath: string) {
         needsValidityTag: validity.length > 0,
         validityHints: validity,
         maskHints: findMaskHints(full),
+        ...suggestMeta(i.question, cleaned.text, i.category),
         meta: {
           qNums: i.q_nums, chapter: i.chapter, verdict: i.verdict, originalLabel: i.question, draftBy: null,
           rawAnswer: cleaned.removed.length ? rawAnswer : undefined,

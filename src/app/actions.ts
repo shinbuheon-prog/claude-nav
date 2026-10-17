@@ -5,10 +5,12 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { humanizeAiError } from "@/lib/ai/errors";
 import { decomposeAsset, importQa76, registerAndParse, uploadsDir } from "@/lib/ingest/ingest";
-import { approveCandidate, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
+import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
 import { importOfficialIndex } from "@/lib/ask/official";
+import { checkOfficialDocs, ignoreCandidate } from "@/lib/docs/check";
+import { clearReconfirms, startRevision } from "@/lib/docs/reconfirm";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
 
@@ -78,6 +80,9 @@ export async function approveAction(_: ActionResult | null, form: FormData): Pro
       validFrom: String(form.get("validFrom") ?? "").trim() || null,
       maskConfirmed: form.get("maskConfirmed") === "on",
       validityConfirmed: form.get("validityConfirmed") === "on",
+      articleType: String(form.get("articleType") ?? "faq"),
+      audience: String(form.get("audience") ?? "both"),
+      appliesTo: form.getAll("appliesTo").map(String),
     });
     revalidatePath("/review");
     revalidatePath("/contents");
@@ -116,7 +121,8 @@ export async function askAction(_: AskState, form: FormData): Promise<AskState> 
   const q = String(form.get("question") ?? "").trim();
   if (q.length < 2) return { error: "질문을 입력하세요." };
   try {
-    const result = await ask(q);
+    const plan = String(form.get("plan") ?? "");
+    const result = await ask(q, { plan: plan || null });
     revalidatePath("/unresolved");
     return { result };
   } catch (e) {
@@ -174,12 +180,73 @@ export async function resolveAction(_: ActionResult | null, form: FormData): Pro
   }
 }
 
+export async function assignPlanAction(assetId: string, plan: string): Promise<ActionResult> {
+  try {
+    const n = await assignPlanToUnspecified(assetId, plan);
+    revalidatePath("/assets");
+    revalidatePath("/review");
+    return { ok: true, message: `적용 플랜 미지정 ${n}건에 ${plan}을 지정했습니다.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
 export async function bulkApproveAction(assetId: string): Promise<ActionResult> {
   try {
     const r = await bulkApprove(assetId);
     revalidatePath("/review");
     revalidatePath("/contents");
     return { ok: true, message: `일괄 승인 ${r.ok}건 · 제외 ${r.skipped}건 · 플래그로 남은 건 ${r.flaggedExcluded}건` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ───────── 공식 문서 변경 감시 (#1) ─────────
+
+/** RV-42 "지금 확인": 건너뛰던 문서도 다시 시도한다. 호스트당 1초 간격이라 25건이면 30초쯤 걸린다. */
+export async function checkDocsAction(): Promise<ActionResult> {
+  try {
+    const r = await checkOfficialDocs({ force: true });
+    revalidatePath("/assets");
+    revalidatePath("/review");
+    revalidatePath("/");
+    const parts = [`확인 ${r.checked}건`, `변경 ${r.changed.length}`, `기준선 ${r.baselines.length}`, `실패 ${r.failed.length}`];
+    if (r.discovery) parts.push(r.discovery.error ? `신규 후보 조회 실패(${r.discovery.error})` : `신규 후보 +${r.discovery.added}`);
+    return { ok: r.failed.length === 0, message: parts.join(" · ") + (r.failed.length ? ` — 실패: ${r.failed.map((f) => f.code).join(", ")}` : "") };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function clearReconfirmAction(reconfirmIds: string[], note: string): Promise<ActionResult> {
+  try {
+    if (!reconfirmIds.length) return { ok: false, message: "해소할 FAQ를 체크하세요." };
+    const r = await clearReconfirms(reconfirmIds, note);
+    revalidatePath("/review");
+    revalidatePath("/contents");
+    revalidatePath("/");
+    return { ok: true, message: `${r.cleared}건 영향 없음으로 해소 · 마지막 확인일 갱신 ${r.verified}건` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function startRevisionAction(contentId: string): Promise<ActionResult> {
+  try {
+    const r = await startRevision(contentId);
+    revalidatePath("/review");
+    return { ok: true, message: r.created ? "개정 후보를 검수 큐에 만들었습니다. 개별 확인 탭에서 답을 고쳐 승인하세요." : "이미 개정 후보가 있습니다." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function ignoreDocCandidateAction(id: string): Promise<ActionResult> {
+  try {
+    await ignoreCandidate(id);
+    revalidatePath("/assets");
+    return { ok: true, message: "무시했습니다." };
   } catch (e) {
     return fail(e);
   }

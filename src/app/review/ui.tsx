@@ -8,12 +8,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 
+import { APPLIES_TO, ARTICLE_TYPES, ARTICLE_TYPE_LABEL, AUDIENCES, AUDIENCE_LABEL, PLAN_LABEL } from "@/lib/review/meta";
+
 const CATEGORIES = ["계약구조", "지원", "기능", "보안", "이관", "시트", "과금", "청구"];
 
 type Candidate = {
   id: string; question: string; answer: string; maskedAnswer: string; category: string; confidence: number;
   needsValidityTag: boolean; validityHints: string[]; maskHints: { type: string; value: string }[]; source: string; docDate: string;
   batch: "bulk" | "check" | "hold";
+  articleType: string; audience: string; appliesTo: string[];
   meta: { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null; internalRefsRemoved?: string[] } | null;
 };
 
@@ -63,6 +66,28 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
             <select name="category" defaultValue={c.category} className="w-full rounded border bg-background px-2 py-1.5">
               {CATEGORIES.map((k) => <option key={k}>{k}</option>)}
             </select>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-xs text-muted-foreground">문서 유형</label>
+                <select name="articleType" defaultValue={c.articleType} className="w-full rounded border bg-background px-2 py-1.5">
+                  {ARTICLE_TYPES.map((k) => <option key={k} value={k}>{ARTICLE_TYPE_LABEL[k]}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs text-muted-foreground">대상</label>
+                <select name="audience" defaultValue={c.audience} className="w-full rounded border bg-background px-2 py-1.5">
+                  {AUDIENCES.map((k) => <option key={k} value={k}>{AUDIENCE_LABEL[k]}</option>)}
+                </select>
+              </div>
+            </div>
+            <fieldset>
+              <legend className="text-xs text-muted-foreground">적용 플랜 {c.appliesTo.length === 0 && <span className="text-destructive">— 미지정 (제안값 없음)</span>}</legend>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {APPLIES_TO.map((p) => (
+                  <label key={p} className="flex items-center gap-1"><input type="checkbox" name="appliesTo" value={p} defaultChecked={c.appliesTo.includes(p)} /> {PLAN_LABEL[p]}</label>
+                ))}
+              </div>
+            </fieldset>
             <label className="block text-xs text-muted-foreground">valid_from {c.needsValidityTag ? "(필수)" : "(비우면 문서 날짜)"}</label>
             <Input type="date" name="validFrom" defaultValue={c.needsValidityTag ? c.docDate : ""} />
             <label className="flex items-center gap-2"><input type="checkbox" name="maskConfirmed" /> 마스킹 확인했음 (R1-5)</label>

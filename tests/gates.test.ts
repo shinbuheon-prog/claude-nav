@@ -87,6 +87,21 @@ describe("승인 게이트: 질문 복원", () => {
   });
 });
 
+describe("승인 게이트: FAQ 메타 (RV-43)", () => {
+  it("허용 목록 안의 값이면 통과한다 (적용 플랜 미지정도 개별 승인에서는 허용)", () => {
+    expect(checkApprovalGates(pending, { ...ok, articleType: "how_to", audience: "admin", appliesTo: ["team", "enterprise"] })).toBeNull();
+    expect(checkApprovalGates(pending, { ...ok, articleType: "faq", audience: "both", appliesTo: [] })).toBeNull();
+  });
+  it("모르는 값은 막는다", () => {
+    expect(checkApprovalGates(pending, { ...ok, articleType: "essay" })).toContain("문서 유형");
+    expect(checkApprovalGates(pending, { ...ok, audience: "guest" })).toContain("대상");
+    expect(checkApprovalGates(pending, { ...ok, appliesTo: ["free"] })).toContain("적용 플랜");
+  });
+  it("메타를 보내지 않으면 검사하지 않는다 (기존 호출 호환)", () => {
+    expect(checkApprovalGates(pending, ok)).toBeNull();
+  });
+});
+
 describe("승인 게이트: 상태와 검사 순서", () => {
   it("이미 처리된 후보는 다른 조건과 무관하게 막는다", () => {
     for (const status of ["accepted", "rejected"]) {
@@ -112,6 +127,7 @@ describe("검수 묶음 분류와 일괄 승인 대상 (R2-13)", () => {
     maskHints: [],
     confidence: 0.9,
     meta: { verdict: "✅", qNums: [18] },
+    appliesTo: ["enterprise"],
   };
   it("확정된 즉답이고 플래그가 없으면 일괄 승인 대상이다", () => {
     expect(classifyCandidate(clean)).toBe("bulk");
@@ -132,6 +148,14 @@ describe("검수 묶음 분류와 일괄 승인 대상 (R2-13)", () => {
     expect(classifyCandidate({ ...clean, confidence: 0.79 })).toBe("check");
     expect(classifyCandidate({ ...clean, confidence: null })).toBe("check");
     expect(classifyCandidate({ ...clean, confidence: 0.8 })).toBe("bulk");
+  });
+  it("적용 플랜이 미지정이면 개별 확인으로 보낸다 (RV-44)", () => {
+    expect(classifyCandidate({ ...clean, appliesTo: [] })).toBe("check");
+    expect(isBulkEligible({ ...clean, appliesTo: [] })).toBe(false);
+    expect(classifyCandidate({ ...clean, appliesTo: ["all"] })).toBe("bulk");
+  });
+  it("보류 판정은 적용 플랜이 비어 있어도 보류로 남는다", () => {
+    expect(classifyCandidate({ ...clean, appliesTo: [], meta: { verdict: "🏢" } })).toBe("hold");
   });
   it("검수 메모가 있으면 일괄 승인에서 제외한다", () => {
     expect(classifyCandidate({ ...clean, meta: { verdict: "✅", reviewNote: "시효: 단가 포함" } })).toBe("check");

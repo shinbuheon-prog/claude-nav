@@ -3,17 +3,19 @@ import { prisma } from "@/lib/db";
 import { budgetStatus, hasApiKey, MODELS } from "@/lib/ai/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { pendingReconfirmCount } from "@/lib/docs/reconfirm";
 // DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
 export const dynamic = "force-dynamic";
 
 
 export default async function Home() {
-  const [assets, pending, accepted, rejected, published] = await Promise.all([
+  const [assets, pending, accepted, rejected, published, reconfirm] = await Promise.all([
     prisma.asset.count(),
     prisma.qaCandidate.count({ where: { status: "pending" } }),
     prisma.qaCandidate.count({ where: { status: "accepted" } }),
     prisma.qaCandidate.count({ where: { status: "rejected" } }),
     prisma.content.count({ where: { status: "published" } }),
+    pendingReconfirmCount(),
   ]);
   const b = budgetStatus();
   const tiles = [
@@ -22,6 +24,7 @@ export default async function Home() {
     ["승인", accepted, "/contents"],
     ["반려", rejected, "/review"],
     ["공용 FAQ (Gold)", published, "/contents"],
+    ["재확인 대기 (원문 변경)", reconfirm, "/review?batch=reconfirm"],
   ] as const;
 
   return (
@@ -30,7 +33,7 @@ export default async function Home() {
         <h1 className="text-2xl font-semibold">F6 자산화 파이프라인 — v0</h1>
         <p className="text-sm text-muted-foreground">원본(Bronze) → AI 분해·마스킹 후보(Silver) → 사람 승인(Gold). 승인은 사람만, 출처 없는 Gold는 없다.</p>
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-6">
         {tiles.map(([label, n, href]) => (
           <Link key={label} href={href}>
             <Card className="hover:bg-muted/40">
@@ -38,7 +41,7 @@ export default async function Home() {
                 <CardTitle className="text-xs font-normal text-muted-foreground">{label}</CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="text-2xl font-semibold tabular-nums">{n}</div>
+                <div className={`text-2xl font-semibold tabular-nums ${label.startsWith("재확인") && n > 0 ? "text-destructive" : ""}`}>{n}</div>
               </CardContent>
             </Card>
           </Link>
