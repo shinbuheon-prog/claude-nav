@@ -14,7 +14,16 @@ npm run lint && npm test          # 단위 테스트. DB 테스트는 건너뜀
 npm run test:db                   # 개발 DB 통합 테스트(승인 게이트·DB 트리거·문서 변경 감시 흐름). docker의 claude-nav-db 필요, 만든 행은 직접 지움
 npm run docs:check                # 공식 문서 변경 확인 + 일별 지표 스냅샷 (25건, 호스트당 1초 간격이라 30초쯤). -- --force면 건너뛰던 문서도 재시도
 npm run insights:snapshot         # 일별 지표 스냅샷만 저장 (같은 날 docs:check가 남긴 공식 커버리지 값은 보존)
+npm run analytics:collect         # 키가 등록된 테넌트의 Analytics 수집 (호출 사이 2초, 테넌트당 1분쯤). -- --force 재시도, -- --tenant <id> 한 곳만
+npm run seed:usage-demo           # 시연용 가상 데이터를 전용 테넌트에 넣음(모의 응답을 실제 파이프라인에 통과). -- --clean으로 삭제
 ```
+
+### Analytics 매일 자동 수집 (등록은 사용자 몫, 키 등록 후)
+키는 `/usage`에서 검증 후 등록한다(`data/secrets/`에 파일로 저장, gitignore. 환경 변수 `ANALYTICS_KEY_<테넌트ID 하이픈 제거 대문자>`가 있으면 그것이 우선). 키를 DB·로그·화면에 남기지 않는다.
+```powershell
+schtasks /Create /SC DAILY /ST 23:30 /TN "claude-nav analytics" /TR "cmd /c cd /d C:\Users\shin.buheon\Desktop\claude-nav && npm run analytics:collect >> data\logs\analytics.log 2>&1"
+```
+시각을 23:30(KST)으로 잡은 이유: 공식 문서상 어떤 날(UTC)의 활동 지표는 다음 날 13:00–13:30 UTC(= 22:00–22:30 KST)쯤 올라오므로, 그 뒤에 돌려야 가장 최근 날까지 받는다. 더 일찍 돌려도 400(아직 없는 날짜)을 받으면 자동으로 최신 가능일로 줄여 재시도하고, 비용·활동은 최근 40일·7일을 매번 다시 받아 정정 값이 반영된다.
 
 ### 공식 문서 확인 매일 자동 실행 (Windows 작업 스케줄러, 등록은 사용자 몫)
 PowerShell에서 한 번만 실행한다. 매일 오전 9시, 로그는 `data/logs/docs-check.log`에 쌓인다. 해제는 `schtasks /Delete /TN "claude-nav docs-check" /F`.
@@ -51,6 +60,12 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 | `docs/diff.ts` · `docs/fetch.ts` · `docs/check.ts` | 공식 문서 수집(.md/HTML)·해시·줄 diff·숫자 변경 강조, 기준선·변경 이벤트·재확인 행 생성, llms.txt 신규 후보 | `npm run docs:check`, 자산 화면 |
 | `docs/reconfirm.ts` | 재확인 조회·영향 없음 해소(verified_at 갱신)·개정 후보 생성 | 검수 큐 "재확인" 탭, 홈 카드 |
 | `insights/metrics.ts` · `insights/snapshot.ts` | 지식 자산 현황 지표 집계, 일별 스냅샷(분자·분모 저장) | `/insights` |
+| `analytics/calc.ts` | Analytics 순수 함수: 센트 문자열 → 달러(BigInt), 잠정 판정, 구간 분할, 이메일 마스킹, 보존 기간, 시트 지표 | 수집·대시보드·테스트 |
+| `analytics/client.ts` | Analytics API 클라이언트: 대괄호 질의, 페이지네이션, 429 Retry-After·5xx 재시도, 분당 30회 상한, 401·403 AuthError | 수집, 키 등록 |
+| `analytics/collect.ts` | 수집기: 활동 요약·비용·토큰·사용자별 월 합산·채택 현황 4섹션, 원본 저장(개인정보 제거), 정정 시 이전 해시 보존, 보존 기간 뒤 이메일 삭제 | `analytics:collect`, `/usage` |
+| `analytics/keys.ts` | 키 검증 후 등록(파일/환경 변수, DB엔 끝 4자리·상태), 폐기 | `/usage` |
+| `analytics/dashboard.ts` | `/usage` 조회(시트·월별·부서·모델·상위 지출자·채택) | `/usage` |
+| `analytics/mock.ts` · `analytics/seed.ts` | 공식 스키마 모양의 모의 서버(테스트·시연). 시연 시드 | 테스트, `seed:usage-demo` |
 | `ask/notice.ts` | 답변 안내 문구(시효 두 날짜·재확인·플랜 차이·C 단독)와 전체 등급 | 문의 |
 | `masking.ts` · `validity.ts` | 마스킹 후보·시효 후보 탐지 | 들여오기, 승인 게이트 |
 | `ai/*` | Anthropic 호출, 일일 비용 장부, 분해, 오류 번역 | 분해, 문의 |

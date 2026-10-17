@@ -54,6 +54,7 @@ enum CandidateStatus {
 enum UsageSource {
   analytics_api
   csv_upload
+  seed // 시연용 가상 데이터 (F3-78)
 }
 
 model Tenant {
@@ -67,14 +68,15 @@ model Tenant {
   status          String   @default("active") // active | readonly | suspended
   createdAt       DateTime @default(now()) @map("created_at")
 
-  users        User[]
-  contents     Content[]
-  assets       Asset[]
-  inquiries    Inquiry[]
-  usageUploads UsageUpload[]
-  auditEvents  AuditEvent[]
-  subscription Subscription?
-  analyticsKey AnalyticsKey?
+  users         User[]
+  contents      Content[]
+  assets        Asset[]
+  inquiries     Inquiry[]
+  usageUploads  UsageUpload[]
+  auditEvents   AuditEvent[]
+  subscription  Subscription?
+  analyticsKey  AnalyticsKey?
+  analyticsRaws AnalyticsRaw[]
 
   @@map("tenants")
 }
@@ -96,11 +98,16 @@ model User {
 
 /// Analytics API 키 메타데이터만 둔다. 비밀값은 Secrets Manager (secretArn).
 model AnalyticsKey {
-  tenantId   String    @id @map("tenant_id") @db.Uuid
-  secretArn  String    @map("secret_arn")
-  createdBy  String    @map("created_by") @db.Uuid
-  lastUsedAt DateTime? @map("last_used_at")
-  revokedAt  DateTime? @map("revoked_at")
+  tenantId        String    @id @map("tenant_id") @db.Uuid
+  secretArn       String    @map("secret_arn") // v0: "file:data/secrets/…" 또는 "env:이름". v1: Secrets Manager ARN
+  createdBy       String?   @map("created_by") @db.Uuid
+  lastUsedAt      DateTime? @map("last_used_at")
+  revokedAt       DateTime? @map("revoked_at")
+  last4           String? // 키 끝 4자리 (재노출 금지, F3-68)
+  status          String    @default("active") // active | invalid(401·403: 키 확인 필요) | revoked
+  lastError       String?   @map("last_error")
+  failCount       Int       @default(0) @map("fail_count") // 연속 수집 실패. 3회면 건너뜀 (F3-77)
+  lastCollectedAt DateTime? @map("last_collected_at")
 
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
@@ -373,17 +380,20 @@ model UsageUpload {
 }
 
 model UsageRow {
-  id           BigInt   @id @default(autoincrement())
-  uploadId     String   @map("upload_id") @db.Uuid
-  date         DateTime @db.Date
-  userEmail    String?  @map("user_email")
-  dept         String?
-  product      String? // chat | claude_code | cowork | chat_cowork_unified | ...
-  model        String?
-  inputTokens  BigInt?  @map("input_tokens")
-  outputTokens BigInt?  @map("output_tokens")
-  costCents    Decimal? @map("cost_cents") @db.Decimal(18, 6) // API는 센트 단위 소수 문자열
-  rawJson      Json?    @map("raw_json") // 모르는 열은 버리지 않는다
+  id            BigInt   @id @default(autoincrement())
+  uploadId      String   @map("upload_id") @db.Uuid
+  date          DateTime @db.Date
+  userEmail     String?  @map("user_email")
+  dept          String?
+  product       String? // chat | claude_code | cowork | chat_cowork_unified | ...
+  model         String?
+  inputTokens   BigInt?  @map("input_tokens")
+  outputTokens  BigInt?  @map("output_tokens")
+  costCents     Decimal? @map("cost_cents") @db.Decimal(18, 6) // API는 센트 단위 소수 문자열
+  listCostCents Decimal? @map("list_cost_cents") @db.Decimal(18, 6) // 정가 환산 (F3-75)
+  requests      Int?
+  provisional   Boolean  @default(false) // data_refreshed_at 이후·월 마감 7일 안 (P5)
+  rawJson       Json?    @map("raw_json") // 모르는 열은 버리지 않는다
 
   upload UsageUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
 
@@ -432,4 +442,93 @@ model Subscription {
   tenant Tenant @relation(fields: [tenantId], references: [id])
 
   @@map("subscriptions")
+}
+
+/// F3-66: 엔드포인트별 원본 응답. 사용자 식별 정보가 든 응답은 저장하지 않고, 프로젝트 원본은 created_by·user_id를 지운 뒤 저장 (F3-76)
+model AnalyticsRaw {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @map("tenant_id") @db.Uuid
+  endpoint    String
+  day         DateTime @db.Date // 수집 구간의 시작일
+  paramsKey   String   @default("") @map("params_key")
+  body        Json
+  bodyHash    String   @map("body_hash")
+  prevHash    String?  @map("prev_hash") // 정정 전 해시 (덮어쓰기 이력)
+  provisional Boolean  @default(false)
+  source      String   @default("api") // api | seed
+  fetchedAt   DateTime @default(now()) @map("fetched_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, endpoint, day, paramsKey])
+  @@map("analytics_raw")
+}
+
+/// 조직 단위 일별 활동 요약 (summaries 엔드포인트)
+model AnalyticsDailySummary {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  day             DateTime @db.Date
+  assignedSeats   Int?     @map("assigned_seats")
+  pendingInvites  Int?     @map("pending_invites")
+  dau             Int
+  wau             Int
+  mau             Int
+  dailyAdoption   Float?   @map("daily_adoption")
+  monthlyAdoption Float?   @map("monthly_adoption")
+  byProduct       Json?    @map("by_product") // {chat:{dau,wau,mau}, claude_code:{…}, …}
+  provisional     Boolean  @default(false)
+  source          String   @default("api")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@id([tenantId, day])
+  @@map("analytics_daily_summary")
+}
+
+/// 사용자별 월 합산 비용·토큰 (상위 지출자 표). 이메일·이름은 보존 기간 뒤 지운다 (F3-76)
+model AnalyticsUserSpend {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  period      String // YYYY-MM
+  userId      String   @map("user_id")
+  email       String?
+  name        String?
+  deleted     Boolean  @default(false)
+  amountCents Decimal  @map("amount_cents") @db.Decimal(18, 6)
+  listCents   Decimal? @map("list_cents") @db.Decimal(18, 6)
+  requests    Int?
+  totalTokens BigInt?  @map("total_tokens")
+  provisional Boolean  @default(false)
+  source      String   @default("api")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@id([tenantId, period, userId])
+  @@index([tenantId, period])
+  @@map("analytics_user_spend")
+}
+
+/// 프로젝트·Skill·커넥터 채택 현황 (N일 롤업. 고유 사용자 수는 일별 합산이 안 되므로 롤업값을 그대로 둔다)
+model AnalyticsAdoption {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  day           DateTime @db.Date // 롤업 종료일(수집일)
+  kind          String // project | skill | connector
+  key           String
+  name          String
+  windowDays    Int      @default(30) @map("window_days")
+  distinctUsers Int      @map("distinct_users")
+  activityCount Int?     @map("activity_count") // 메시지·호출 수
+  extra         Json?
+  source        String   @default("api")
+
+  @@id([tenantId, day, kind, key])
+  @@map("analytics_adoption")
+}
+
+/// RBAC 그룹 id → 표시 이름 (F3-73). source: api(응답의 rbac_group_name) | manual(운영자 입력, api가 덮어쓰지 않음)
+model AnalyticsGroupName {
+  tenantId    String @map("tenant_id") @db.Uuid
+  rbacGroupId String @map("rbac_group_id")
+  displayName String @map("display_name")
+  source      String @default("manual")
+
+  @@id([tenantId, rbacGroupId])
+  @@map("analytics_group_names")
 }

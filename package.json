@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:db": "node scripts/dev/run-db-tests.mjs",
     "docs:check": "tsx scripts/docs-check.mts",
-    "insights:snapshot": "tsx scripts/insights-snapshot.mts"
+    "insights:snapshot": "tsx scripts/insights-snapshot.mts",
+    "analytics:collect": "tsx scripts/analytics-collect.mts",
+    "seed:usage-demo": "tsx scripts/dev/seed-usage-demo.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",

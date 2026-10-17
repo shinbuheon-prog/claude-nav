@@ -55,3 +55,5 @@ docs/deck/_render/
 data/mask/
 data/tmp/
 data/logs/
+# Analytics API 키 파일 (F3-68). 절대 커밋하지 않는다
+data/secrets/

@@ -11,6 +11,9 @@ import { ask, type AskResult } from "@/lib/ask/ask";
 import { importOfficialIndex } from "@/lib/ask/official";
 import { checkOfficialDocs, ignoreCandidate } from "@/lib/docs/check";
 import { clearReconfirms, startRevision } from "@/lib/docs/reconfirm";
+import { prisma } from "@/lib/db";
+import { collectTenant } from "@/lib/analytics/collect";
+import { registerKey, revokeKey } from "@/lib/analytics/keys";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
 
@@ -247,6 +250,75 @@ export async function ignoreDocCandidateAction(id: string): Promise<ActionResult
     await ignoreCandidate(id);
     revalidatePath("/assets");
     return { ok: true, message: "무시했습니다." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+// ───────── F3 사용량 대시보드 ─────────
+
+const PLANS = ["team", "enterprise", "bedrock"];
+
+export async function createTenantAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  try {
+    const name = String(form.get("name") ?? "").trim();
+    const seats = Number(form.get("seats") ?? 0);
+    const plan = String(form.get("plan") ?? "");
+    if (!name) return { ok: false, message: "고객사(테넌트) 이름을 입력하세요." };
+    if (!Number.isInteger(seats) || seats < 1) return { ok: false, message: "시트 수는 1 이상의 정수입니다." };
+    const t = await prisma.tenant.create({ data: { name, planTier: "growth", seatCount: seats, claudePlan: PLANS.includes(plan) ? plan : null } });
+    revalidatePath("/usage");
+    return { ok: true, message: `테넌트를 만들었습니다 (${t.id.slice(0, 8)})` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 키는 검증을 통과해야 저장되며, 화면에는 다시 보여 주지 않는다 (F3-68). */
+export async function registerKeyAction(_: ActionResult | null, form: FormData): Promise<ActionResult> {
+  try {
+    const r = await registerKey(String(form.get("tenantId")), String(form.get("key") ?? ""));
+    revalidatePath("/usage");
+    return r.ok ? { ok: true, message: `키를 등록했습니다 (…${r.last4}). "지금 수집"으로 첫 수집을 실행하세요.` } : { ok: false, message: r.message };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function revokeKeyAction(tenantId: string): Promise<ActionResult> {
+  try {
+    await revokeKey(tenantId);
+    revalidatePath("/usage");
+    return { ok: true, message: "키를 폐기하고 파일을 삭제했습니다." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 키가 등록된 테넌트의 "지금 수집". 연속 실패로 건너뛰던 곳도 다시 시도한다. 호출 사이 2초라 1분쯤 걸린다. */
+export async function collectNowAction(tenantId: string): Promise<ActionResult> {
+  try {
+    const r = await collectTenant(tenantId, { force: true });
+    revalidatePath("/usage");
+    if (r.skipped) return { ok: false, message: r.skipped };
+    if (r.authFailed) return { ok: false, message: "키가 거부되었습니다. 새 키를 등록하세요." };
+    const parts = Object.entries(r.sections).map(([k, v]) => `${k} ${v.ok ? `✓${v.rows != null ? ` ${v.rows}행` : ""}` : `✗ ${v.note ?? ""}`}`);
+    return { ok: Object.values(r.sections).every((s) => s.ok), message: `수집 완료(호출 ${r.calls}회): ${parts.join(" · ")}${r.truncated ? " · 그룹 분해 일부 생략" : ""}` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function setGroupNameAction(tenantId: string, rbacGroupId: string, displayName: string): Promise<ActionResult> {
+  try {
+    const name = displayName.trim();
+    if (!name) {
+      await prisma.analyticsGroupName.deleteMany({ where: { tenantId, rbacGroupId, source: "manual" } });
+    } else {
+      await prisma.analyticsGroupName.upsert({ where: { tenantId_rbacGroupId: { tenantId, rbacGroupId } }, update: { displayName: name, source: "manual" }, create: { tenantId, rbacGroupId, displayName: name, source: "manual" } });
+    }
+    revalidatePath("/usage");
+    return { ok: true, message: name ? "이름을 저장했습니다." : "이름 매핑을 지웠습니다." };
   } catch (e) {
     return fail(e);
   }

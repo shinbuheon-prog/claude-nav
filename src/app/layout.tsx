@@ -15,6 +15,7 @@ const NAV = [
   ["/ask", "문의 테스트 (F1)"],
   ["/unresolved", "미해결 질문"],
   ["/insights", "지식 자산 현황"],
+  ["/usage", "사용량 (F3)"],
 ] as const;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
