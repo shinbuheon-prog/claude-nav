@@ -1,6 +1,7 @@
 import { db } from "../tenancy";
 import { OPERATOR } from "../operator";
 import { findMaskHints } from "../masking";
+import { loadEntities } from "../mask/entities";
 import { findValidityHints } from "../validity";
 import { suggestMeta } from "../review/meta";
 
@@ -27,7 +28,7 @@ export async function inquiryToCandidate(inquiryId: string, answer: string, cate
       confidence: 0.7,
       needsValidityTag: validity.length > 0,
       validityHints: validity,
-      maskHints: findMaskHints(full),
+      maskHints: findMaskHints(full, await loadEntities()),
       ...suggestMeta(inq.question, answer, category),
     },
   });

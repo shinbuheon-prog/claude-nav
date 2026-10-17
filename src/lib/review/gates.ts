@@ -31,7 +31,7 @@ export function isValidIsoDate(s: string): boolean {
 }
 
 /** 검사 순서는 사용자가 보는 오류 순서이므로 바꾸지 않는다. */
-export function checkApprovalGates(c: GateCandidate, e: GateEdits): string | null {
+export function checkApprovalGates(c: GateCandidate, e: GateEdits, entities: readonly string[] = []): string | null {
   if (c.status !== "pending") return "이미 처리된 후보입니다.";
   if (!e.maskConfirmed) return "마스킹 확인 체크가 필요합니다.";
   if (c.needsValidityTag && !e.validityConfirmed) return "시효 정보 확인 체크가 필요합니다.";
@@ -43,7 +43,7 @@ export function checkApprovalGates(c: GateCandidate, e: GateEdits): string | nul
     const m = normalizeMeta({ articleType: e.articleType ?? "faq", audience: e.audience ?? "both", appliesTo: e.appliesTo ?? [] });
     if (!m.ok) return m.reason;
   }
-  const remaining = findMaskHints(`${e.question}\n${e.answer}`);
+  const remaining = findMaskHints(`${e.question}\n${e.answer}`, entities);
   if (remaining.length) return `마스킹 후보가 남아 있습니다: ${remaining.map((h) => h.value).join(", ")}`;
   return null;
 }

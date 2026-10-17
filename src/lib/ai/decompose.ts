@@ -1,5 +1,6 @@
 import { callStructured, estimateTokens } from "./run";
 import { findMaskHints } from "../masking";
+import { loadEntities } from "../mask/entities";
 import { findValidityHints } from "../validity";
 import type { ParsedPage } from "../ingest/parse";
 
@@ -57,6 +58,7 @@ export type DecomposeResult = { drafts: QaDraft[]; pagesSent: number; pagesSkipp
 export async function decomposePages(pages: ParsedPage[], opts: { filename: string; maxInputTokens: number }): Promise<DecomposeResult> {
   const res: DecomposeResult = { drafts: [], pagesSent: 0, pagesSkipped: 0, tokensIn: 0, tokensOut: 0, usd: 0 };
   let budgetTokens = opts.maxInputTokens;
+  const entities = await loadEntities();
 
   for (const p of pages) {
     const text = p.text?.trim() ?? "";
@@ -98,7 +100,7 @@ ${text}`,
         source_page: p.page_no,
         category: cat,
         needs_validity_tag: validity.length > 0,
-        mask_hints: findMaskHints(full),
+        mask_hints: findMaskHints(full, entities),
         validity_hints: validity,
         confidence: typeof it.confidence === "number" ? it.confidence : 0.5,
       });

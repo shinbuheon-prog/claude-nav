@@ -5,7 +5,7 @@
 
 ## Current State (2026-10-17, 실측)
 - **v0 = 로컬 내부 콘솔.** Next.js 16 + 로컬 Docker Postgres(pgvector·pg_trgm). 인증 없음, 사용자는 상수 `OPERATOR`.
-- 파일(`data/uploads`), Analytics 키(`data/secrets`), 마스킹 사전(`data/mask`)이 로컬 디스크에 있다. 파싱은 Python 자식 프로세스.
+- 파싱은 Python 자식 프로세스(임시 폴더에서 실행). 파일·키·사전은 B5에서 저장소·비밀 저장소·DB로 옮겼다.
 - 문서 확인·Analytics 수집은 요청 안에서 실행하거나 로컬 작업 스케줄러가 CLI를 호출한다.
 - AI는 Anthropic API 직접 호출. 검색은 어휘 검색(`pg_trgm`)뿐이고 임베딩은 쓰지 않는다.
 - 기능: 자산화(F6), 문의창구(F1), 공식 문서 감시, 지식 자산 현황, 사용량 대시보드(F3, 실키 미검증).
@@ -13,7 +13,8 @@
 - **B2 완료(2026-10-18, 코드 측)**: 모든 진입점이 서버 게이트(세션·역할)를 거치고 로컬 경로 입력은 운영에서 꺼진다. Cognito 로그인 흐름만 DN-3 이후 남았다.
 - **B3 완료(2026-10-18)**: 공식 문서 확인·사용량 수집·AI 분해가 Postgres `jobs` 큐의 작업이고, 버튼은 작업을 등록만 한다. 작업자(`npm run worker`)·일 1회 스케줄 등록(`npm run jobs:schedule`)이 있다. 파싱(`ingest.parse`)은 파일 저장소 추상화(B5)와 함께 옮긴다.
 - **B4 완료(2026-10-18)**: AI 호출이 제공자 인터페이스 + DB 계량·한도 뒤로 들어갔다(Bedrock 어댑터는 미검증, DN-4).
-- **아직 서버에 올릴 수 없다.** Cognito 로그인 흐름·저장소·비밀(B5)·관측성(B6)이 남았다. §8 참조.
+- **B5 완료(2026-10-18)**: 업로드 원본은 객체 저장소(`src/lib/storage`), 고객 Analytics 키는 비밀 저장소(`src/lib/secrets`), 마스킹 사전은 DB(`mask_entities`)에 있고 파싱은 `ingest.parse` 작업이다. 로컬 디스크 어댑터는 개발 전용이고 운영은 거부한다. S3·Secrets Manager 어댑터는 접근 권한 확보 전이라 미검증.
+- **아직 서버에 올릴 수 없다.** Cognito 로그인 흐름·관측성(B6)·IaC(B7)·실제 AWS 어댑터 검증이 남았다. §8 참조.
 
 ## 1. 목표 구조 (v1)
 ```
@@ -84,7 +85,7 @@
 ## 5. 비동기 작업 (ADR-006)
 - `jobs(id, type, tenant_id, payload, status, attempts, run_at, locked_by, locked_until, last_error)`. 작업자는 `FOR UPDATE SKIP LOCKED`로 집어 가고 하트비트로 잠금을 연장한다.
 - **구현(B3)**: `src/lib/jobs/` — `queue.ts`(등록·집기·하트비트·완료·실패), `worker.ts`(집어서 실행, 하트비트, 재시도), `handlers.ts`·`registry.ts`(종류별 핸들러), `view.ts`(화면용 읽기). 진입점은 `scripts/worker.mts`(상시 또는 `--once`)와 `scripts/jobs-schedule.mts`.
-- 종류: 구현 `docs.check`·`analytics.collect`·`ai.decompose`. 계획 `ingest.parse`(B5, 파일 저장소와 함께)·`retention.purge`(B6).
+- 종류: 구현 `docs.check`·`analytics.collect`·`ai.decompose`·`ingest.parse`(B5). 계획 `retention.purge`(B6).
 - 집기: 한 문장 `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING`. 잠금 120초, 작업자가 30초마다 연장. 잠금이 만료된 `running`은 다른 작업자가 이어 받고(시도 횟수 +1), 재시도가 소진된 만료는 `failed`로 닫는다.
 - 재시도: 예외는 3회까지(대기 30초·2분·8분). 핸들러가 `ok:false`를 돌려주거나 `NonRetryableError`(키 거부·크레딧 없음·입력 오류)를 던지면 재시도 없이 `failed`. 오류 문구는 키 모양을 지우고 500자로 줄여 저장한다.
 - 중복 방지: 같은 `job_key`의 진행 중(`queued`·`running`) 작업은 하나(부분 유일 인덱스). 버튼 연타·스케줄과 수동 실행의 겹침을 막는다. 일 1회 스케줄은 "오늘(KST) 스케줄이 등록한 같은 종류·테넌트 작업이 이미 있으면 건너뜀".
@@ -92,6 +93,13 @@
 - 멱등성: `analytics.collect`·`docs.check`는 upsert·해시 기반이고, `ai.decompose`는 후보 저장과 상태 전환을 한 트랜잭션으로 묶고 이미 분해된 파일은 건너뛴다.
 - 화면의 "지금 확인/수집/AI 분해"는 작업을 등록하고, 자산·사용량 화면의 "최근 작업"이 진행 상황(대기·진행·완료·실패, 요약·오류)을 3초마다 새로 읽어 보여 준다. 작업자가 꺼져 있어 1분 넘게 대기하면 안내가 뜬다.
 - 큐 구현은 이 모듈 뒤에 있어 규모가 커지면 SQS로 교체할 수 있다(핸들러·화면은 그대로).
+
+## 5-1. 저장소·비밀·마스킹 사전 (B5, ADR-008, 게이트 G4·G5)
+- **객체 저장소(`src/lib/storage`)**: `ObjectStore { put·get·exists·delete }`. 키는 `tenants/<테넌트 id 또는 shared>/assets/<asset id>/<안전한 파일명>`이고 `assets.s3_key`가 이 키를 담는다. 어댑터 `local`(개발 전용, data/uploads, 키가 폴더 밖으로 못 나감)·`s3`(운영, 버킷 `S3_BUCKET_UPLOADS`, 선택 KMS, **미검증**)·`memory`(시험). `STORAGE_PROVIDER` — 운영은 지정 필수·s3만. 작업 핸들러는 읽기 전에 키가 그 asset의 소유 영역(`keyBelongsTo`)인지 확인한다.
+- **업로드 흐름**: 업로드 액션이 저장소에 올리고 `assets(status=uploaded)`와 `ingest.parse` 작업을 만든다. 작업자가 저장소에서 읽어 임시 폴더에서 파이썬 파서로 파싱하고 페이지를 저장한다(멱등: 이미 파싱됐으면 건너뜀, 다시 실행하면 페이지를 새로 씀). 파일 문제(형식·손상)는 재시도 없이 asset을 `failed`로 표시하고, 저장소 읽기 같은 일시 오류는 재시도한다. 파일은 앱 디스크에 남지 않는다. 크기 상한 `UPLOAD_MAX_MB`(기본 50).
+- **비밀 저장소(`src/lib/secrets`)**: `SecretStore { get·put·delete }`, 논리 이름 `analytics/<테넌트 id>`. 어댑터 `file`(개발 전용, data/secrets, 권한 600, 환경 변수 `SECRET_…`가 우선)·`aws`(Secrets Manager, 비밀 ID `<SECRETS_PREFIX>/<이름>`, 삭제는 복구 기간 없이 즉시, **미검증**)·`memory`. `SECRETS_PROVIDER` — 운영은 지정 필수·aws만. DB(`analytics_keys.secret_arn`)에는 참조 문자열·마지막 4자리·상태만 두고 값은 두지 않는다. 키는 로그·오류·감사 기록에 쓰지 않는다. 앱 기동 비밀(DB 자격·AI 키)은 환경 변수로 주입한다(운영은 컨테이너 비밀 주입, B7).
+- **마스킹 사전(`src/lib/mask`, 테이블 `mask_entities`, 분류 C)**: 운영자가 `/masking`에서 추가·퇴역(지우지 않고 이력 보존)한다. 같은 이름(대소문자 무시)의 활성 행은 하나. 읽기는 모든 역할, 쓰기는 운영자·시스템. 이름은 로그·감사 기록에 쓰지 않고 감사에는 id만. `findMaskHints(text, 이름 목록)`·`checkApprovalGates(…, 이름 목록)`는 목록을 인자로 받는 순수 함수이고 읽기는 `loadEntities`(프로세스 내 30초 캐시)가 한다. 사전이 비면 검수 화면과 사전 화면이 경고한다(고객사명 자동 탐지 꺼짐).
+- **로컬 디스크 규칙**: `data/uploads·secrets·mask·tmp` 경로는 개발 전용 어댑터(storage/local, secrets/index, auth/dev) 밖에 없고, 파일 쓰기는 `os.tmpdir()` 안에서만 한다(`tests/storage.test.ts`가 소스를 스캔해 막는다).
 
 ## 6. AI 호출 (ADR-003·010)
 - **제공자 인터페이스(`src/lib/ai/types.ts`)**: `AiProvider { name; available(); modelFor(tier); structured(req) }`. `structured`는 시스템·사용자 프롬프트와 도구 정의(출력 스키마 강제)를 받아 도구 입력과 토큰 수를 돌려준다. 분해·답변은 이 한 가지 호출 위에 서 있어서 임베딩 등 새 용도는 같은 방식으로 더한다. 어댑터: `providers/anthropic.ts`(내부 v0·평가 전용), `providers/bedrock.ts`(Converse API, 미검증 — DN-4), `providers/fake.ts`(시험·계약 기준 구현).
@@ -124,7 +132,7 @@
 | **B2 ✅** | **인증 계층**: `requireSession`, 인증 공급자 어댑터(로컬 개발용 + Cognito), 모든 action·page 게이트와 검사 테스트, 로컬 경로 입력 기능 개발 전용화 | 어댑터 검증만 예 | G1·G2 |
 | **B3 ✅** | **작업 큐**: `jobs` 테이블·작업자 진입점, 기존 수집·감시·파싱·분해를 작업으로 이전 | 아니오 | G4 일부 |
 | **B4 ✅** | **AI 제공자 인터페이스 + 계량**: `ai_usage_daily`, 테넌트 상한, 전역 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 | 어댑터 검증만 예(DN-4) | G9 |
-| B5 | **저장소·비밀·마스킹 사전 추상화**: 로컬 디스크/S3, 파일/Secrets Manager, 마스킹 사전 DB화 | 어댑터 검증만 예 | G4·G5 |
+| **B5 ✅** | **저장소·비밀·마스킹 사전 추상화**: 로컬 디스크/S3, 파일/Secrets Manager, 마스킹 사전 DB화 | 어댑터 검증만 예 | G4·G5 |
 | B6 | **관측성·보존**: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제 | 알람만 예 | G6 |
 | B7 | **IaC·이미지·파이프라인**: 웹·작업자 Dockerfile, CDK 스택(staging), 배포 파이프라인(11/1 이후 Actions) | 예 | G7·G8 |
 | B8 | **운영 준비**: 런북 10종 검증, 복구 훈련, 법무 문서 검토, 부 담당 지정 | 예 | G7·G11·G12 |

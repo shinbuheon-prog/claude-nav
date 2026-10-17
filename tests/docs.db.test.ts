@@ -1,4 +1,4 @@
-import path from "node:path";
+import { removeMaskFixture, seedMaskFixture } from "./helpers/mask";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { __setTestContext, closeDb, ctxOperator, db } from "../src/lib/tenancy";
 import { checkOfficialDocs, KEEP_BODIES, MAX_FAILS } from "../src/lib/docs/check";
@@ -43,7 +43,7 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
 
   beforeAll(async () => {
     __setTestContext(ctxOperator()); // 앱 DB 역할은 RLS를 우회할 수 없으므로 운영자 컨텍스트로 준비·정리한다
-    process.env.MASK_ENTITIES_FILE = path.resolve(__dirname, "fixtures/mask-entities.txt");
+    await seedMaskFixture(); // 시험용 가짜 고객사명을 마스킹 사전(DB)에 넣는다
     await cleanup();
     assetId = (await db.asset.create({ data: { s3Key: "", filename: `${TAG}.md`, kind: "md", status: "decomposed", docDate: new Date("2026-09-29") } })).id;
     docId = (await db.officialDoc.create({ data: { code: CODE, title: "테스트 문서", url: URL_, relatedQ: [], tier: "verified" } })).id;
@@ -55,6 +55,7 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
   });
   afterAll(async () => {
     await cleanup();
+    await removeMaskFixture();
     __setTestContext(null);
     await closeDb();
   });

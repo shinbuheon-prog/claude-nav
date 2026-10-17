@@ -621,3 +621,19 @@ model TenantEntitlement {
   @@id([tenantId, key])
   @@map("tenant_entitlements")
 }
+
+/// 마스킹 사전(고객사명 등, T15). 전역 참조(분류 C): 모두 읽고 운영자만 바꾼다. 지우지 않고 retired로 바꿔 이력을 남긴다.
+/// 같은 이름(대소문자 무시)의 active 행은 하나 — 부분 유일 인덱스는 마이그레이션 SQL에 있다. 사전 자체가 민감하므로 로그·감사 기록에 이름을 쓰지 않는다.
+model MaskEntity {
+  id        String    @id @default(uuid()) @db.Uuid
+  name      String
+  status    String    @default("active") // active | retired
+  note      String?
+  addedBy   String?   @map("added_by")
+  addedAt   DateTime  @default(now()) @map("added_at")
+  retiredAt DateTime? @map("retired_at")
+
+  @@index([status])
+  @@map("mask_entities")
+}
+

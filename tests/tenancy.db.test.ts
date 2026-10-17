@@ -59,6 +59,7 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
     { table: "official_docs", delegate: "officialDoc", make: (w) => db.officialDoc.create({ data: { url: `https://x.test/${TAG}/${Math.random()}`, title: TAG } }).then(() => void w), tenantOf: () => null, where: () => ({ title: TAG }) },
     { table: "official_doc_candidates", delegate: "officialDocCandidate", make: () => db.officialDocCandidate.create({ data: { url: `https://x.test/${TAG}/c${Math.random()}`, title: TAG, section: "s" } }), tenantOf: () => null, where: () => ({ title: TAG }) },
     { table: "model_prices", delegate: "modelPrice", make: () => db.modelPrice.create({ data: { model: `${TAG}${Math.random()}`, inputUsdPerMtok: 1, outputUsdPerMtok: 1, basis: "estimate", effectiveFrom: D } }), tenantOf: () => null, where: () => ({ model: { startsWith: TAG } }) },
+    { table: "mask_entities", delegate: "maskEntity", make: () => db.maskEntity.create({ data: { name: `${TAG}${Math.random()}` } }), tenantOf: () => null, where: () => ({ name: { startsWith: TAG } }) },
     // D: 테넌트 메타
     { table: "tenant_entitlements", delegate: "tenantEntitlement", make: (w) => db.tenantEntitlement.create({ data: { tenantId: w!, key: TAG, valueInt: 1 } }), tenantOf: col, where: own },
     { table: "analytics_keys", delegate: "analyticsKey", make: (w) => db.analyticsKey.create({ data: { tenantId: w!, secretArn: "x" } }), tenantOf: col, where: own },
@@ -83,6 +84,7 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
       }
       await db.usageRow.deleteMany({ where: { tenantId: { in: tids } } });
       await db.modelPrice.deleteMany({ where: { model: { startsWith: TAG } } });
+      await db.maskEntity.deleteMany({ where: { name: { startsWith: TAG } } });
       await db.officialDocCandidate.deleteMany({ where: { title: TAG } });
       await db.officialDocChange.deleteMany({ where: { doc: { title: TAG } } });
       await db.officialDoc.deleteMany({ where: { title: TAG } });

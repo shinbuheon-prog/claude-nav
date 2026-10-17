@@ -14,7 +14,7 @@ npm run verify                    # 릴리스 게이트 한 줄: lint · 타입 
 npm run lint && npm test          # 단위 테스트. DB 테스트는 건너뜀
 npm run db:migrate                # 마이그레이션 실행(MIGRATION_DATABASE_URL, 테이블 소유자 역할). -- status | diff 도 가능
 npm run test:db                   # 개발 DB 통합 테스트(승인 게이트·DB 트리거·문서 변경 감시 흐름). docker의 claude-nav-db 필요, 만든 행은 직접 지움
-npm run worker                    # 작업 큐 작업자(상시). 화면의 "지금 확인/수집/AI 분해"는 작업만 등록하므로 개발에서도 이 프로세스가 떠 있어야 처리된다. -- --once 는 대기 작업을 모두 처리하고 종료
+npm run worker                    # 작업 큐 작업자(상시). 파일 업로드 뒤 파싱도 이 작업자가 한다. 화면의 "지금 확인/수집/AI 분해"는 작업만 등록하므로 개발에서도 이 프로세스가 떠 있어야 처리된다. -- --once 는 대기 작업을 모두 처리하고 종료
 npm run jobs:schedule             # 오늘(KST)의 공식 문서 확인·키 등록 테넌트별 수집 작업을 큐에 등록(이미 있으면 건너뜀). 운영은 EventBridge가 호출
 npm run docs:check                # 공식 문서 변경 확인 + 일별 지표 스냅샷 (25건, 호스트당 1초 간격이라 30초쯤). -- --force면 건너뛰던 문서도 재시도
 npm run insights:snapshot         # 일별 지표 스냅샷만 저장 (같은 날 docs:check가 남긴 공식 커버리지 값은 보존)
@@ -26,7 +26,7 @@ node docs/demo/make_customer_deck.js   # 고객 소개 덱 빌드 (status.json �
 ```
 
 ### Analytics 매일 자동 수집 (등록은 사용자 몫, 키 등록 후)
-키는 `/usage`에서 검증 후 등록한다(`data/secrets/`에 파일로 저장, gitignore. 환경 변수 `ANALYTICS_KEY_<테넌트ID 하이픈 제거 대문자>`가 있으면 그것이 우선). 키를 DB·로그·화면에 남기지 않는다.
+키는 `/usage`에서 검증 후 등록한다(개발은 `data/secrets/`에 파일로 저장·gitignore, 운영은 Secrets Manager — 비밀 저장소 어댑터). 개발에서는 환경 변수 `SECRET_ANALYTICS_<테넌트 ID 대문자, 하이픈은 _>`가 있으면 그것이 우선). 키를 DB·로그·화면에 남기지 않는다.
 ```powershell
 schtasks /Create /SC DAILY /ST 23:30 /TN "claude-nav analytics" /TR "cmd /c cd /d C:\Users\shin.buheon\Desktop\claude-nav && npm run analytics:collect >> data\logs\analytics.log 2>&1"
 ```
@@ -50,7 +50,7 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 | `npx tsx scripts/dev/backfill-meta.mts [--apply]` | 대기 후보·Gold에 FAQ 메타(문서 유형·대상·적용 플랜) 제안값 채움. 미리보기가 기본, 사람이 확정한 값은 건드리지 않음 |
 | `python scripts/dev/backfill_verdict.py <json> \| docker exec -i claude-nav-db psql ...` | 76문항 후보의 원본 판정(✅🏢📐) 복원 |
 
-마스킹 사전은 `data/mask/entities.txt`(gitignore)다. 고객사 약칭이 본문에 나오면 그 줄을 직접 추가한다.
+마스킹 사전은 DB(`mask_entities`)에 있고 운영자 화면 `/masking`에서 추가·퇴역한다(고객사 약칭이 본문에 나오면 거기에 추가). 예전 파일(`data/mask/entities.txt`)은 `npx tsx scripts/dev/import-mask-entities.mts`로 한 번 옮겼고, 옮긴 뒤 파일은 직접 지워도 된다(이름은 출력하지 않고 건수만 보인다).
 
 ## 모듈 지도 (src/lib)
 | 모듈 | 역할 | 주 사용처 |

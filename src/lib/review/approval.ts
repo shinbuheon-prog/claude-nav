@@ -3,6 +3,7 @@ import { OPERATOR } from "../operator";
 import { resolveOfficialRefs } from "../ask/official";
 import { checkApprovalGates, isBulkEligible } from "./gates";
 import { normalizeMeta } from "./meta";
+import { loadEntities } from "../mask/entities";
 
 /** Silver → Gold. 승인은 사람만 호출한다. DB 트리거가 app.role을 한 번 더 검사한다 (P2). */
 export async function approveCandidate(
@@ -10,7 +11,7 @@ export async function approveCandidate(
   edits: { question: string; answer: string; category: string; validFrom: string | null; maskConfirmed: boolean; validityConfirmed: boolean; officialRefs?: string[]; articleType?: string; audience?: string; appliesTo?: string[] },
 ) {
   const c = await db.qaCandidate.findUniqueOrThrow({ where: { id }, include: { asset: true } });
-  const blocked = checkApprovalGates({ status: c.status, needsValidityTag: c.needsValidityTag }, edits);
+  const blocked = checkApprovalGates({ status: c.status, needsValidityTag: c.needsValidityTag }, edits, await loadEntities());
   if (blocked) throw new Error(blocked);
 
   // RV-44: 승인 화면에서 확정한 값이 우선, 없으면 후보에 저장된 제안값

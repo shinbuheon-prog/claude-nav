@@ -18,6 +18,7 @@ const NAV = [
   ["/unresolved", "미해결 질문"],
   ["/insights", "지식 자산 현황"],
   ["/usage", "사용량 (F3)"],
+  ["/masking", "마스킹 사전"],
 ] as const;
 
 const ROLE_LABEL = { cm_operator: "CM 운영자", tenant_admin: "고객사 관리자", member: "임직원" } as const;

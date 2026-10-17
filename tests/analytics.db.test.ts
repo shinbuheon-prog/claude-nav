@@ -1,8 +1,8 @@
-import fs from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { __setTestContext, closeDb, ctxOperator, db } from "../src/lib/tenancy";
 import { collectTenant, purgeExpiredPersonalData } from "../src/lib/analytics/collect";
-import { keyFilePath, registerKey } from "../src/lib/analytics/keys";
+import { analyticsSecretName, registerKey } from "../src/lib/analytics/keys";
+import { __setSecrets, memorySecrets } from "../src/lib/secrets";
 import { createMockFetch } from "../src/lib/analytics/mock";
 import type { AnalyticsFetch } from "../src/lib/analytics/client";
 
@@ -17,11 +17,12 @@ const noSleep = async () => {};
 
 describe.skipIf(!enabled)("Analytics 수집: 실제 DB", () => {
   let tid = "";
+  const secrets = memorySecrets(); // 비밀 저장소는 메모리 어댑터(디스크에 키를 남기지 않는다)
 
   async function cleanup() {
     const ts = await db.tenant.findMany({ where: { name: NAME }, select: { id: true } });
     for (const t of ts) {
-      fs.rmSync(keyFilePath(t.id), { force: true });
+      await secrets.delete(analyticsSecretName(t.id));
       await db.analyticsKey.deleteMany({ where: { tenantId: t.id } });
       await db.analyticsDailySummary.deleteMany({ where: { tenantId: t.id } });
       await db.analyticsUserSpend.deleteMany({ where: { tenantId: t.id } });
@@ -42,11 +43,13 @@ describe.skipIf(!enabled)("Analytics 수집: 실제 DB", () => {
   const seed = (fetchImpl: AnalyticsFetch) => collectTenant(tid, { now: NOW, source: "seed", fetchImpl, sleep: noSleep });
 
   beforeAll(async () => {
+    __setSecrets(secrets);
     __setTestContext(ctxOperator()); // 앱 DB 역할은 RLS를 우회할 수 없으므로 운영자 컨텍스트로 준비·정리한다
     await cleanup();
     tid = (await db.tenant.create({ data: { name: NAME, planTier: "growth", seatCount: 50, claudePlan: "enterprise" } })).id;
   });
   afterAll(async () => {
+    __setSecrets(null);
     await cleanup();
     __setTestContext(null);
     await closeDb();
@@ -126,10 +129,10 @@ describe.skipIf(!enabled)("Analytics 수집: 실제 DB", () => {
     expect(r.sections.summaries.ok && r.sections.cost_usage.ok && r.sections.user_spend.ok).toBe(true);
   });
 
-  it("키 등록은 검증을 통과해야 저장되고, 거부된 키는 파일에 남지 않는다 (F3-68)", async () => {
+  it("키 등록은 검증을 통과해야 저장되고, 거부된 키는 저장되지 않는다 (F3-68)", async () => {
     const denied = await registerKey(tid, "sk-test-denied-key-0000", { fetchImpl: createMockFetch({ now: NOW, fail: [{ suffix: "/summaries", status: 403 }] }), now: NOW });
     expect(denied.ok).toBe(false);
-    expect(fs.existsSync(keyFilePath(tid))).toBe(false);
+    expect(await secrets.get(analyticsSecretName(tid))).toBeNull();
     expect(await db.analyticsKey.findUnique({ where: { tenantId: tid } })).toBeNull();
     expect((await registerKey(tid, "short", { now: NOW })).ok).toBe(false);
 
@@ -138,6 +141,8 @@ describe.skipIf(!enabled)("Analytics 수집: 실제 DB", () => {
     const k = await db.analyticsKey.findUniqueOrThrow({ where: { tenantId: tid } });
     expect([k.last4, k.status, k.failCount]).toEqual(["1234", "active", 0]);
     expect(JSON.stringify(k)).not.toContain("sk-test-valid-key"); // DB에는 키 본문이 없다
+    expect(await secrets.get(analyticsSecretName(tid))).toBe("sk-test-valid-key-1234"); // 키는 비밀 저장소에 있다
+    expect(k.secretArn).toBe(`secret:${analyticsSecretName(tid)}`);
   });
 
   it("실수집: 키가 거부되면 '확인 필요'로 멈추고, 이후엔 건너뛰며, 강제 재시도가 복구한다 (F3-77)", async () => {

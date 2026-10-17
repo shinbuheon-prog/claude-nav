@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { db } from "../tenancy";
@@ -10,12 +11,15 @@ const run = promisify(execFile);
 export async function importOfficialIndex(absPath: string) {
   const py = process.env.PYTHON_BIN ?? "python";
   const script = path.resolve(process.cwd(), "scripts/ingest/import_official_index.py");
-  const outDir = path.resolve(process.cwd(), "data/tmp");
-  fs.mkdirSync(outDir, { recursive: true });
-  const out = path.join(outDir, `official_${Date.now()}.json`);
-  await run(py, ["-X", "utf8", script, absPath, "--out", out], { windowsHide: true });
-  const doc = JSON.parse(fs.readFileSync(out, "utf8")) as { items: { code: string; title: string; url: string; related_q: number[]; tier: string }[] };
-  fs.rmSync(out, { force: true });
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "claude-nav-"));
+  let doc: { items: { code: string; title: string; url: string; related_q: number[]; tier: string }[] };
+  try {
+    const out = path.join(tmp, "out.json");
+    await run(py, ["-X", "utf8", script, absPath, "--out", out], { windowsHide: true });
+    doc = JSON.parse(fs.readFileSync(out, "utf8"));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
   let n = 0;
   for (const it of doc.items) {
     await db.officialDoc.upsert({

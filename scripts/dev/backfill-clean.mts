@@ -8,6 +8,7 @@
 import { closeDb, ctxOperator, db, runAs } from "../../src/lib/tenancy";
 import { stripInternalRefs } from "../../src/lib/internalRefs";
 import { findMaskHints } from "../../src/lib/masking";
+import { loadEntities } from "../../src/lib/mask/entities";
 import { findValidityHints } from "../../src/lib/validity";
 
 const apply = process.argv.includes("--apply");
@@ -17,6 +18,7 @@ const rows = await db.qaCandidate.findMany({
   where: { status: "pending", asset: { filename: { startsWith: "고객QA_76" } } },
   orderBy: [{ pageNo: "asc" }, { createdAt: "asc" }],
 });
+const entities = await loadEntities();
 let changed = 0, skipped = 0;
 for (const r of rows) {
   const meta = r.meta && typeof r.meta === "object" ? r.meta : {};
@@ -33,7 +35,7 @@ for (const r of rows) {
         answer: text,
         needsValidityTag: validity.length > 0,
         validityHints: validity,
-        maskHints: findMaskHints(full),
+        maskHints: findMaskHints(full, entities),
         meta: { ...meta, rawAnswer: r.answer, internalRefsRemoved: removed },
       },
     });

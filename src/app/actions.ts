@@ -5,7 +5,8 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { humanizeAiError } from "@/lib/ai/errors";
 import { enqueue } from "@/lib/jobs/queue";
-import { importQa76, registerAndParse, uploadsDir } from "@/lib/ingest/ingest";
+import { importQa76, registerUpload, uploadMaxBytes } from "@/lib/ingest/ingest";
+import { addEntity, retireEntity } from "@/lib/mask/entities";
 import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
@@ -28,31 +29,30 @@ function fail(e: unknown): ActionResult {
   return { ok: false, message: humanizeAiError(e) };
 }
 
-/** 로컬 절대 경로 등록 (v0는 같은 PC에서 돌므로 원본 경로를 바로 읽는다). */
+/** 로컬 절대 경로 등록(개발 전용). 파일을 읽어 업로드와 같은 경로로 저장소에 올리고 파싱 작업을 등록한다. */
 export const ingestPathAction = act("ingestPathAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   if (!localPathIngestEnabled()) return { ok: false, message: LOCAL_INGEST_DENIED };
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     if (!p) return { ok: false, message: "경로를 입력하세요." };
-    const r = await registerAndParse(p);
+    if (!fs.existsSync(p)) return { ok: false, message: "파일이 없습니다." };
+    const r = await registerUpload(path.basename(p), fs.readFileSync(p));
     revalidatePath("/assets");
-    return { ok: true, message: `등록·파싱 완료: ${r.pages}페이지 (asset ${r.assetId.slice(0, 8)})` };
+    return { ok: true, message: `등록 완료 (asset ${r.assetId.slice(0, 8)}) — 파싱 작업을 등록했습니다. 아래 최근 작업에서 진행을 확인하세요.` };
   } catch (e) {
     return fail(e);
   }
 });
 
-/** 브라우저 업로드. */
+/** 브라우저 업로드. 저장소에 올리고 파싱 작업을 등록한다(파싱은 작업자가 한다). */
 export const uploadAction = act("uploadAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const f = form.get("file");
     if (!(f instanceof File) || f.size === 0) return { ok: false, message: "파일을 선택하세요." };
-    const tmp = path.join(uploadsDir(), `upload_${Date.now()}_${f.name}`);
-    fs.writeFileSync(tmp, Buffer.from(await f.arrayBuffer()));
-    const r = await registerAndParse(tmp);
-    fs.rmSync(tmp, { force: true });
+    if (f.size > uploadMaxBytes()) return { ok: false, message: `파일이 너무 큽니다(최대 ${uploadMaxBytes() / 1024 / 1024}MB).` };
+    const r = await registerUpload(f.name, Buffer.from(await f.arrayBuffer()));
     revalidatePath("/assets");
-    return { ok: true, message: `업로드·파싱 완료: ${r.pages}페이지` };
+    return { ok: true, message: `업로드 완료 (asset ${r.assetId.slice(0, 8)}) — 파싱 작업을 등록했습니다. 아래 최근 작업에서 진행을 확인하세요.` };
   } catch (e) {
     return fail(e);
   }
@@ -325,6 +325,28 @@ export const setGroupNameAction = act("setGroupNameAction", ROLES.operator, asyn
     }
     revalidatePath("/usage");
     return { ok: true, message: name ? "이름을 저장했습니다." : "이름 매핑을 지웠습니다." };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+// ───────── 마스킹 사전 (T15) ─────────
+
+export const addMaskEntityAction = act("addMaskEntityAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  try {
+    const r = await addEntity(String(form.get("name") ?? ""), "operator", String(form.get("note") ?? ""));
+    revalidatePath("/masking");
+    return r.ok ? { ok: true, message: "사전에 추가했습니다." } : { ok: false, message: r.message };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+export const retireMaskEntityAction = act("retireMaskEntityAction", ROLES.operator, async (id: string): Promise<ActionResult> => {
+  try {
+    const ok = await retireEntity(id);
+    revalidatePath("/masking");
+    return ok ? { ok: true, message: "퇴역시켰습니다(이력은 남습니다)." } : { ok: false, message: "이미 퇴역했거나 없는 항목입니다." };
   } catch (e) {
     return fail(e);
   }

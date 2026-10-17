@@ -93,8 +93,8 @@ export async function collectTenant(tenantId: string, opts: CollectOptions = {})
       if (!k || k.status === "revoked") return { ...report, skipped: "키가 등록되어 있지 않습니다." };
       if (k.status === "invalid" && !opts.force) return { ...report, skipped: "키 확인 필요 — 새 키를 등록하세요." };
       if (k.failCount >= MAX_FAILS && !opts.force) return { ...report, skipped: `연속 ${k.failCount}회 실패로 건너뜁니다. "지금 수집"으로 재시도하세요.` };
-      const secret = loadKey(tenantId);
-      if (!secret) return { ...report, skipped: "키 파일이나 환경 변수를 찾지 못했습니다. 키를 다시 등록하세요." };
+      const secret = await loadKey(tenantId);
+      if (!secret) return { ...report, skipped: "비밀 저장소에서 키를 찾지 못했습니다. 키를 다시 등록하세요." };
       client = new AnalyticsClient({ apiKey: secret, fetchImpl: opts.fetchImpl, maxRpm: opts.maxRpm, sleep: opts.sleep });
     }
   }

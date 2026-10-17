@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 
 async function AssetsPageImpl() {
   const decomposing = await activeDecomposeAssetIds();
-  const jobs = await recentJobs(["ai.decompose", "docs.check"]);
+  const jobs = await recentJobs(["ingest.parse", "ai.decompose", "docs.check"]);
   const assets = await db.asset.findMany({
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { candidates: true, pages: true } } },
@@ -50,7 +50,7 @@ async function AssetsPageImpl() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold">자산 (Bronze)</h1>
-        <p className="text-sm text-muted-foreground">원본은 읽기 전용. 등록하면 사본을 data/uploads에 두고 페이지 단위로 파싱한다 (R1-3 · R2-18).</p>
+        <p className="text-sm text-muted-foreground">원본은 읽기 전용. 등록하면 사본을 객체 저장소에 두고, 파싱 작업이 페이지 단위로 읽는다 (R1-3 · R2-18).</p>
       </div>
       <IngestForms localIngest={localPathIngestEnabled()} />
       <Card>
@@ -78,7 +78,7 @@ async function AssetsPageImpl() {
         </CardContent>
       </Card>
       <Card>
-        <CardContent className="py-3"><JobsPanel jobs={jobs} title="최근 작업 (AI 분해 · 공식 문서 확인)" /></CardContent>
+        <CardContent className="py-3"><JobsPanel jobs={jobs} title="최근 작업 (파일 파싱 · AI 분해 · 공식 문서 확인)" /></CardContent>
       </Card>
       <Card>
         <CardHeader className="flex-row flex-wrap items-center gap-3 space-y-0 pb-2">

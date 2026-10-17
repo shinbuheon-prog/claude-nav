@@ -1,11 +1,14 @@
+import fs from "node:fs";
 import path from "node:path";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { checkApprovalGates, classifyCandidate, hasPlaceholder, isBulkEligible, isValidIsoDate, PLACEHOLDER_QUESTION, type Classifiable, type GateCandidate, type GateEdits } from "../src/lib/review/gates";
 
-// 승인 게이트 단위 테스트. DB 없이 돈다. 마스킹 사전은 가짜 고객사명 픽스처를 쓴다.
-beforeAll(() => {
-  process.env.MASK_ENTITIES_FILE = path.resolve(__dirname, "fixtures/mask-entities.txt");
-});
+// 승인 게이트 단위 테스트. DB 없이 돈다. 마스킹 사전(이름 목록)은 게이트에 인자로 넘기며, 가짜 고객사명 픽스처를 쓴다.
+const ENTITIES = fs
+  .readFileSync(path.resolve(__dirname, "fixtures/mask-entities.txt"), "utf8")
+  .split(String.fromCharCode(10))
+  .map((s) => s.trim())
+  .filter((s) => s.length >= 2 && !s.startsWith("#"));
 
 const pending: GateCandidate = { status: "pending", needsValidityTag: false };
 const flagged: GateCandidate = { status: "pending", needsValidityTag: true };
@@ -31,7 +34,8 @@ describe("승인 게이트: 마스킹 확인", () => {
     expect(checkApprovalGates(pending, { ...ok, maskConfirmed: false })).toBe("마스킹 확인 체크가 필요합니다.");
   });
   it("고객사명이 질문에 남아 있으면 막는다", () => {
-    const r = checkApprovalGates(pending, { ...ok, question: "가나다상사는 어떤 플랜을 쓰나요?" });
+    const r = checkApprovalGates(pending, { ...ok, question: "가나다상사는 어떤 플랜을 쓰나요?" }, ENTITIES);
+    expect(checkApprovalGates(pending, { ...ok, question: "가나다상사는 어떤 플랜을 쓰나요?" })).toBeNull(); // 사전을 넘기지 않으면(사전 비어 있음) 고객사명은 잡히지 않는다
     expect(r).toContain("마스킹 후보가 남아 있습니다");
     expect(r).toContain("가나다상사");
   });

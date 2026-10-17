@@ -1,52 +1,70 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { db } from "../tenancy";
+import { currentContext, db } from "../tenancy";
+import { enqueue } from "../jobs/queue";
+import { NonRetryableError } from "../jobs/types";
+import { assetKey, getStore, keyBelongsTo, safeFileName } from "../storage";
 import { OPERATOR } from "../operator";
-import { parseFile, importQaMarkdown, SUPPORTED } from "./parse";
+import { parseBytes, importQaMarkdown, SUPPORTED } from "./parse";
 import { decomposePages } from "../ai/decompose";
 import { findMaskHints } from "../masking";
+import { loadEntities } from "../mask/entities";
 import { findValidityHints } from "../validity";
 import { stripInternalRefs } from "../internalRefs";
 import { suggestMeta } from "../review/meta";
 
 /** Bronze → Silver: 파일 등록, 페이지 파싱, AI 분해, 직접 들여오기. 승인은 review 모듈의 몫이다. */
 
-export function uploadsDir() {
-  // v0 로컬 전용(파일시스템). v1에서 S3로 대체되므로 번들 추적 대상에서 뺀다.
-  const d = path.resolve(/*turbopackIgnore: true*/ process.cwd(), process.env.INGEST_DIR ?? "./data/uploads");
-  fs.mkdirSync(d, { recursive: true });
-  return d;
-}
+/** 업로드 크기 상한(MB). 환경 변수 UPLOAD_MAX_MB, 기본 50. */
+export const uploadMaxBytes = () => Math.max(1, Number(process.env.UPLOAD_MAX_MB ?? 50)) * 1024 * 1024;
 
-/** 1단계: 파일 → Asset + AssetPage. */
-export async function registerAndParse(absPath: string) {
-  const ext = path.extname(absPath).slice(1).toLowerCase();
-  if (!(SUPPORTED as readonly string[]).includes(ext)) throw new Error(`지원하지 않는 형식: ${ext}`);
-  if (!fs.existsSync(absPath)) throw new Error(`파일이 없습니다: ${absPath}`);
-
-  // 원본은 읽기 전용(Domain Rule). 업로드 폴더로 사본을 만든다.
-  const dest = path.join(uploadsDir(), `${Date.now()}_${path.basename(absPath)}`);
-  fs.copyFileSync(absPath, dest);
-
-  const asset = await db.asset.create({
-    data: { s3Key: dest, filename: path.basename(absPath), kind: ext, uploadedBy: OPERATOR, status: "uploaded" },
-  });
+/**
+ * 1단계 ①: 파일 → 저장소 + Asset(uploaded) + `ingest.parse` 작업 등록 (ADR-006·008). 파싱은 작업자가 한다.
+ * 원본은 객체 저장소에 테넌트 접두사 키로 둔다(`assets.s3_key`는 저장소 키). 파일은 이 프로세스 디스크에 남기지 않는다.
+ */
+export async function registerUpload(filename: string, bytes: Buffer): Promise<{ assetId: string; jobId: string }> {
+  const ext = path.extname(filename).slice(1).toLowerCase();
+  if (!(SUPPORTED as readonly string[]).includes(ext)) throw new Error(`지원하지 않는 형식: ${ext || "(확장자 없음)"}`);
+  if (bytes.length === 0) throw new Error("빈 파일입니다.");
+  if (bytes.length > uploadMaxBytes()) throw new Error(`파일이 너무 큽니다(최대 ${uploadMaxBytes() / 1024 / 1024}MB).`);
+  const tenantId = currentContext().tenantId; // 운영자(테넌트 없음)가 올리면 공용 자산
+  const assetId = randomUUID();
+  const key = assetKey(tenantId, assetId, filename);
+  await getStore().put(key, bytes);
   try {
-    const doc = await parseFile(dest);
-    await db.$transaction(async (tx) => {
-      await tx.assetPage.createMany({
-        data: doc.pages.map((p) => ({ assetId: asset.id, pageNo: p.page_no, title: p.title || null, text: p.text })),
-      });
-      await tx.asset.update({
-        where: { id: asset.id },
-        data: { pageCount: doc.page_count, docDate: doc.doc_date ? new Date(doc.doc_date) : null, status: "parsed" },
-      });
-    });
-    return { assetId: asset.id, pages: doc.page_count };
+    await db.asset.create({ data: { id: assetId, s3Key: key, filename: safeFileName(filename), kind: ext, uploadedBy: OPERATOR, status: "uploaded" } });
   } catch (e) {
-    await db.asset.update({ where: { id: asset.id }, data: { status: "failed", error: String(e) } });
+    await getStore().delete(key).catch(() => {});
     throw e;
   }
+  const job = await enqueue({ type: "ingest.parse", tenantId, payload: { assetId }, key: `ingest.parse:${assetId}`, actor: "operator" });
+  return { assetId, jobId: job.id };
+}
+
+/**
+ * 1단계 ②(작업자): 저장소의 원본을 파싱해 페이지로 저장한다. 멱등 — 이미 파싱됐으면 건너뛰고, 다시 실행하면 페이지를 새로 쓴다.
+ * 파싱 실패는 파일 문제라 재시도하지 않고 asset을 failed로 표시한다(저장소 읽기 같은 일시 오류는 예외로 올려 재시도).
+ */
+export async function parseAsset(assetId: string): Promise<{ pages: number; skipped?: boolean }> {
+  const asset = await db.asset.findUnique({ where: { id: assetId } });
+  if (!asset) throw new NonRetryableError("파일을 찾을 수 없습니다.");
+  if (asset.status === "parsed" || asset.status === "decomposed") return { pages: asset.pageCount ?? 0, skipped: true };
+  if (!keyBelongsTo(asset.s3Key, asset.tenantId)) throw new NonRetryableError("저장소 키가 이 파일의 소유 영역이 아닙니다.");
+  const bytes = await getStore().get(asset.s3Key);
+  let doc;
+  try {
+    doc = await parseBytes(asset.filename, bytes);
+  } catch (e) {
+    await db.asset.update({ where: { id: assetId }, data: { status: "failed", error: `파싱 실패: ${(e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 200)}` } });
+    throw new NonRetryableError("파싱에 실패했습니다.");
+  }
+  await db.$transaction(async (tx) => {
+    await tx.assetPage.deleteMany({ where: { assetId } });
+    await tx.assetPage.createMany({ data: doc.pages.map((p) => ({ assetId, pageNo: p.page_no, title: p.title || null, text: p.text })) });
+    await tx.asset.update({ where: { id: assetId }, data: { pageCount: doc.page_count, docDate: doc.doc_date ? new Date(doc.doc_date) : null, status: "parsed", error: null } });
+  });
+  return { pages: doc.page_count };
 }
 
 /** 2단계: Asset 페이지 → Q&A 후보 (Silver). AI 키가 필요하다. */
@@ -83,12 +101,15 @@ export async function decomposeAsset(assetId: string) {
 /** 직접 들여오기 (R1-4, R2-15): 76문항 매핑 md. AI 없이 동작. */
 export async function importQa76(absPath: string) {
   const doc = await importQaMarkdown(absPath);
-  const dest = path.join(uploadsDir(), `${Date.now()}_${path.basename(absPath)}`);
-  fs.copyFileSync(absPath, dest);
+  const entities = await loadEntities();
+  const assetId = randomUUID();
+  const key = assetKey(currentContext().tenantId, assetId, path.basename(absPath));
+  await getStore().put(key, fs.readFileSync(absPath));
   const asset = await db.asset.create({
     data: {
-      s3Key: dest,
-      filename: path.basename(absPath),
+      id: assetId,
+      s3Key: key,
+      filename: safeFileName(path.basename(absPath)),
       kind: "md",
       uploadedBy: OPERATOR,
       status: "decomposed",
@@ -120,7 +141,7 @@ export async function importQa76(absPath: string) {
         confidence: i.status === "review" ? 0.9 : 0.3,
         needsValidityTag: validity.length > 0,
         validityHints: validity,
-        maskHints: findMaskHints(full),
+        maskHints: findMaskHints(full, entities),
         ...suggestMeta(i.question, cleaned.text, i.category),
         meta: {
           qNums: i.q_nums, chapter: i.chapter, verdict: i.verdict, originalLabel: i.question, draftBy: null,

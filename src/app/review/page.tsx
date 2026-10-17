@@ -3,6 +3,7 @@ import { db } from "@/lib/tenancy";
 import { definePage, ROLES } from "@/lib/auth/guard";
 import { similarContents } from "@/lib/review/approval";
 import { classifyCandidate, type Batch } from "@/lib/review/gates";
+import { entityDictionaryEmpty } from "@/lib/mask/entities";
 import { applyMask, type MaskHint } from "@/lib/masking";
 import { listReconfirmGroups, pendingReconfirmCount } from "@/lib/docs/reconfirm";
 import { ReviewCard } from "./ui";
@@ -25,6 +26,7 @@ async function ReviewPageImpl({ searchParams }: { searchParams: Promise<{ asset?
   const page = Math.max(1, Number(sp.page ?? 1));
   const batch: TabKey = sp.batch === "bulk" || sp.batch === "check" || sp.batch === "hold" || sp.batch === "reconfirm" ? sp.batch : "all";
   const [reconfirmCount, groups] = await Promise.all([pendingReconfirmCount(), batch === "reconfirm" ? listReconfirmGroups() : Promise.resolve([])]);
+  const dictEmpty = await entityDictionaryEmpty();
   const where = { status: "pending" as const, ...(sp.asset ? { assetId: sp.asset } : {}) };
 
   // v0 규모(수십~수백 건)에서는 전부 읽어 분류한 뒤 자른다. 묶음 분류는 순수 함수(review/gates.ts)다.
@@ -65,6 +67,11 @@ async function ReviewPageImpl({ searchParams }: { searchParams: Promise<{ asset?
           {page * PAGE < total && <Link className="ml-2 underline" href={href(batch, page + 1)}>다음</Link>}
         </span>
       </div>
+      {dictEmpty && (
+        <p className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          마스킹 사전이 비어 있습니다 — 고객사명 자동 탐지가 꺼져 있어 승인 게이트가 고객사명을 잡지 못합니다. <Link className="underline" href="/masking">마스킹 사전</Link>에서 먼저 등록하세요.
+        </p>
+      )}
       {TABS.find((t) => t.key === batch)?.hint && <p className="text-xs text-muted-foreground">{TABS.find((t) => t.key === batch)?.hint}</p>}
       {batch === "reconfirm" && (
         <div className="space-y-3">

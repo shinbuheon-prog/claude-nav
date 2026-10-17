@@ -17,7 +17,8 @@
 | Claude Compliance API | 감사 로그·개별 행동·대화 | 미구현(v2) | 별도 키, 테넌트 opt-in | Analytics가 사용량을 맡는다 |
 | Amazon Cognito | 인증 | **ID 토큰 검증만 구현(B2)**, 로그인 흐름은 DN-3 이후 | | AUTH.md |
 | Amazon SES | 알림 메일 | 미구현(B6) | IAM | 일일 요약·P1 알림 |
-| Amazon S3 | 업로드·내보내기 | 미구현(B5) | IAM | presigned URL |
+| Amazon S3 | 업로드 원본 저장 | **어댑터 구현·미검증(B5, 접근 권한 확보 전)**. 내보내기·presigned URL은 B6 | IAM 역할 | 버킷 `S3_BUCKET_UPLOADS`, 선택 KMS |
+| AWS Secrets Manager | 고객 Analytics 키 보관 | **어댑터 구현·미검증(B5)** | IAM 역할 | 비밀 ID `<접두사>/analytics/<테넌트 id>` |
 
 ## 진입점 (Server Action) — 모두 게이트 적용(B2)
 역할 표는 `tests/auth.test.ts`의 `EXPECTED_ACTIONS`와 같아야 하며, 다르면 테스트가 실패한다.
@@ -25,7 +26,8 @@
 | 영역 | 액션 | 필요 역할 | 비고 |
 |---|---|---|---|
 | 자산 | `ingestPathAction`·`importQa76Action`·`importOfficialAction` | cm_operator + **개발 전용 플래그** | 로컬 경로 읽기. 운영에서는 항상 거부, 개발에서는 `ENABLE_LOCAL_PATH_INGEST=1`일 때만 |
-| 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | `decomposeAction`은 `ai.decompose` 작업을 등록만 한다(B3). 업로드·파싱은 요청 안에서 수행(B5에서 작업으로) |
+| 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | `uploadAction`은 저장소에 올리고 `ingest.parse` 작업을 등록, `decomposeAction`은 `ai.decompose` 작업을 등록만 한다(B3·B5) |
+| 마스킹 | `addMaskEntityAction`, `retireMaskEntityAction` | cm_operator | 마스킹 사전 추가·퇴역(감사에는 id만) |
 | 검수 | `approveAction`·`rejectAction`·`mergeAction`·`bulkApproveAction`·`assignPlanAction` | cm_operator | 승인은 사람만(P2) |
 | 문의 | `askAction`, `verdictAction`, `resolveAction` | any(member·tenant_admin·cm_operator), cm_operator, cm_operator | 임직원이 쓸 수 있는 유일한 진입점. 임직원 화면은 F2 이후 |
 | 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |

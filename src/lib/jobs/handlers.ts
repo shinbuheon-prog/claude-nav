@@ -2,7 +2,7 @@ import { humanizeAiError } from "../ai/errors";
 import { AiLimitError, AiUnavailableError } from "../ai/types";
 import { collectTenant } from "../analytics/collect";
 import { checkOfficialDocs, citedInSections } from "../docs/check";
-import { decomposeAsset } from "../ingest/ingest";
+import { decomposeAsset, parseAsset } from "../ingest/ingest";
 import { takeDailySnapshot } from "../insights/snapshot";
 import { db } from "../tenancy";
 import { NonRetryableError, type JobHandler } from "./types";
@@ -66,3 +66,12 @@ export const aiDecomposeHandler: JobHandler = async (job) => {
     throw e;
   }
 };
+
+/** 업로드 원본 파싱 (Bronze). 저장소에서 읽어 페이지로 저장한다. 파일 문제(형식·손상)는 재시도하지 않고 asset을 failed로 표시한다. */
+export const ingestParseHandler: JobHandler = async (job) => {
+  const assetId = typeof job.payload.assetId === "string" ? job.payload.assetId : "";
+  if (!assetId) throw new NonRetryableError("assetId가 없습니다.");
+  const r = await parseAsset(assetId);
+  return { ok: true, summary: r.skipped ? "이미 파싱된 파일입니다." : `${r.pages}페이지 파싱`, data: { pages: r.pages } };
+};
+
