@@ -20,6 +20,7 @@ export const RLS_CLASSES: Record<string, RlsClass> = {
   users: "B",
   audit_events: "B",
   jobs: "B",
+  ai_usage_daily: "B",
   usage_uploads: "B",
   usage_rows: "B",
   analytics_raw: "B",
@@ -35,8 +36,10 @@ export const RLS_CLASSES: Record<string, RlsClass> = {
   official_doc_snapshots: "C",
   official_doc_changes: "C",
   official_doc_candidates: "C",
+  model_prices: "C",
   tenants: "D",
   analytics_keys: "D",
   subscriptions: "D",
+  tenant_entitlements: "D",
   insight_snapshots: "E",
 };

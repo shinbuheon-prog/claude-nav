@@ -24,6 +24,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
+    "@aws-sdk/client-bedrock-runtime": "^3.1152.0",
     "@base-ui/react": "^1.9.0",
     "@prisma/client": "^6.19.3",
     "class-variance-authority": "^0.7.1",
@@ -37,7 +38,7 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24.19.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
@@ -50,5 +51,8 @@
     "typescript": "^5",
     "vite": "^8.3.4",
     "vitest": "^5.0.5"
+  },
+  "overrides": {
+    "deepmerge-ts": "^8.0.2"
   }
 }

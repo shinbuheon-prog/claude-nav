@@ -1,4 +1,5 @@
 import { humanizeAiError } from "../ai/errors";
+import { AiLimitError, AiUnavailableError } from "../ai/types";
 import { collectTenant } from "../analytics/collect";
 import { checkOfficialDocs, citedInSections } from "../docs/check";
 import { decomposeAsset } from "../ingest/ingest";
@@ -60,8 +61,8 @@ export const aiDecomposeHandler: JobHandler = async (job) => {
     };
   } catch (e) {
     const raw = e instanceof Error ? e.message : String(e);
-    // 크레딧·키 문제는 다시 시도해도 같다
-    if (/credit balance is too low|invalid x-api-key|authentication_error|일일 비용 상한/i.test(raw)) throw new NonRetryableError(humanizeAiError(e));
+    // 크레딧·키·설정·한도 문제는 다시 시도해도 같다
+    if (e instanceof AiLimitError || e instanceof AiUnavailableError || /credit balance is too low|invalid x-api-key|authentication_error/i.test(raw)) throw new NonRetryableError(humanizeAiError(e));
     throw e;
   }
 };

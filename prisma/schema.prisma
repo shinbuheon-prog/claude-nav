@@ -75,6 +75,8 @@ model Tenant {
   usageUploads  UsageUpload[]
   auditEvents   AuditEvent[]
   jobs          Job[]
+  aiUsage       AiUsageDaily[]
+  entitlements  TenantEntitlement[]
   subscription  Subscription?
   analyticsKey  AnalyticsKey?
   analyticsRaws AnalyticsRaw[]
@@ -566,4 +568,56 @@ model Job {
   @@index([status, runAt])
   @@index([tenantId, type, createdAt])
   @@map("jobs")
+}
+
+/// AI 호출 계량 (ADR-010, B4). 테넌트·일(KST)·모델·용도·출처별 누적. tenant_id NULL = 내부(운영자) 호출.
+/// 유일 키는 COALESCE(tenant_id)를 쓰는 표현식 인덱스라 마이그레이션 SQL에 있다. 금액은 마이크로달러(1e-6 USD) 정수.
+model AiUsageDaily {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String?  @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid
+  day          DateTime @db.Date
+  model        String
+  purpose      String // answer | decompose
+  source       String // anthropic | bedrock | fake
+  calls        Int      @default(0)
+  tokensIn     BigInt   @default(0) @map("tokens_in")
+  tokensOut    BigInt   @default(0) @map("tokens_out")
+  costMicroUsd BigInt   @default(0) @map("cost_micro_usd")
+  priceBasis   String   @default("estimate") @map("price_basis") // measured | estimate (구성 중 하나라도 추정이면 estimate)
+  updatedAt    DateTime @default(now()) @map("updated_at")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id])
+
+  @@index([day])
+  @@index([tenantId, day])
+  @@map("ai_usage_daily")
+}
+
+/// 모델 단가와 변경 이력 (ADR-010). 행을 지우거나 고치지 않고 새 행(effective_from)을 추가한다. USD / 100만 토큰.
+model ModelPrice {
+  id               String   @id @default(uuid()) @db.Uuid
+  model            String
+  inputUsdPerMtok  Decimal  @map("input_usd_per_mtok") @db.Decimal(12, 4)
+  outputUsdPerMtok Decimal  @map("output_usd_per_mtok") @db.Decimal(12, 4)
+  basis            String // measured | estimate
+  effectiveFrom    DateTime @map("effective_from") @db.Date
+  note             String?
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  @@unique([model, effectiveFrom])
+  @@map("model_prices")
+}
+
+/// 테넌트별 한도·기능 (ADR-010). 지금은 AI 월 상한(`ai.monthly_limit_micro_usd`)만 쓴다. 운영자 승인으로만 바꾼다.
+model TenantEntitlement {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  key       String
+  valueInt  BigInt   @map("value_int")
+  note      String?
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, key])
+  @@map("tenant_entitlements")
 }

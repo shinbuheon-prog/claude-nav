@@ -44,6 +44,7 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
     { table: "users", delegate: "user", make: (w) => db.user.create({ data: { cognitoSub: `${TAG}${k(w)}${Math.random()}`, email: `${TAG}@x.test`, role: "member", tenantId: w } }), tenantOf: col, where: own },
     { table: "audit_events", delegate: "auditEvent", make: (w) => db.auditEvent.create({ data: { action: TAG, targetType: "t", tenantId: w } }), tenantOf: col, where: own },
     { table: "jobs", delegate: "job", make: (w) => db.job.create({ data: { type: TAG, tenantId: w, createdBy: TAG } }), tenantOf: col, where: own },
+    { table: "ai_usage_daily", delegate: "aiUsageDaily", make: (w) => db.aiUsageDaily.create({ data: { tenantId: w, day: D, model: TAG, purpose: "answer", source: "fake" } }), tenantOf: col, where: own },
     { table: "usage_uploads", delegate: "usageUpload", make: async (w) => void (ids.upload = { ...(ids.upload ?? {}), [k(w)]: (await db.usageUpload.create({ data: { tenantId: w!, source: "seed", schemaVersion: TAG, periodStart: D, periodEnd: D } })).id }), tenantOf: col, where: own },
     { table: "usage_rows", delegate: "usageRow", make: (w) => db.usageRow.create({ data: { uploadId: ids.upload[k(w)], tenantId: w!, date: D } }), tenantOf: col, where: own },
     { table: "analytics_raw", delegate: "analyticsRaw", make: (w) => db.analyticsRaw.create({ data: { tenantId: w!, endpoint: TAG, day: D, body: {}, bodyHash: "h" } }), tenantOf: col, where: own },
@@ -57,7 +58,9 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
     // C: 전역 참조
     { table: "official_docs", delegate: "officialDoc", make: (w) => db.officialDoc.create({ data: { url: `https://x.test/${TAG}/${Math.random()}`, title: TAG } }).then(() => void w), tenantOf: () => null, where: () => ({ title: TAG }) },
     { table: "official_doc_candidates", delegate: "officialDocCandidate", make: () => db.officialDocCandidate.create({ data: { url: `https://x.test/${TAG}/c${Math.random()}`, title: TAG, section: "s" } }), tenantOf: () => null, where: () => ({ title: TAG }) },
+    { table: "model_prices", delegate: "modelPrice", make: () => db.modelPrice.create({ data: { model: `${TAG}${Math.random()}`, inputUsdPerMtok: 1, outputUsdPerMtok: 1, basis: "estimate", effectiveFrom: D } }), tenantOf: () => null, where: () => ({ model: { startsWith: TAG } }) },
     // D: 테넌트 메타
+    { table: "tenant_entitlements", delegate: "tenantEntitlement", make: (w) => db.tenantEntitlement.create({ data: { tenantId: w!, key: TAG, valueInt: 1 } }), tenantOf: col, where: own },
     { table: "analytics_keys", delegate: "analyticsKey", make: (w) => db.analyticsKey.create({ data: { tenantId: w!, secretArn: "x" } }), tenantOf: col, where: own },
     { table: "subscriptions", delegate: "subscription", make: (w) => db.subscription.create({ data: { tenantId: w!, tier: "t", startedAt: D, renewAt: D } }), tenantOf: col, where: own },
   ];
@@ -75,10 +78,11 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
       await db.asset.deleteMany({ where: { id: { in: assets.map((a) => a.id) } } }); // asset_pages cascade
       await db.inquiry.deleteMany({ where: { question: TAG } });
       await db.auditEvent.deleteMany({ where: { action: TAG } });
-      for (const m of ["job", "user", "usageUpload", "analyticsRaw", "analyticsDailySummary", "analyticsUserSpend", "analyticsAdoption", "analyticsGroupName", "analyticsKey", "subscription"] as const) {
+      for (const m of ["aiUsageDaily", "tenantEntitlement", "job", "user", "usageUpload", "analyticsRaw", "analyticsDailySummary", "analyticsUserSpend", "analyticsAdoption", "analyticsGroupName", "analyticsKey", "subscription"] as const) {
         await (db as any)[m].deleteMany({ where: { tenantId: { in: tids } } });
       }
       await db.usageRow.deleteMany({ where: { tenantId: { in: tids } } });
+      await db.modelPrice.deleteMany({ where: { model: { startsWith: TAG } } });
       await db.officialDocCandidate.deleteMany({ where: { title: TAG } });
       await db.officialDocChange.deleteMany({ where: { doc: { title: TAG } } });
       await db.officialDoc.deleteMany({ where: { title: TAG } });

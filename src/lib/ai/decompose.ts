@@ -1,4 +1,4 @@
-import { assertBudget, estimateTokens, getClient, MODELS, recordUsage } from "./client";
+import { callStructured, estimateTokens } from "./run";
 import { findMaskHints } from "../masking";
 import { findValidityHints } from "../validity";
 import type { ParsedPage } from "../ingest/parse";
@@ -30,7 +30,7 @@ const SYSTEM = `당신은 클래스메소드코리아의 Claude Enterprise 도�
 const TOOL = {
   name: "emit_qa",
   description: "페이지에서 뽑은 FAQ 후보 목록을 제출한다.",
-  input_schema: {
+  inputSchema: {
     type: "object" as const,
     properties: {
       items: {
@@ -55,7 +55,6 @@ export type DecomposeResult = { drafts: QaDraft[]; pagesSent: number; pagesSkipp
 
 /** 페이지 단위로 Haiku급 모델에 보내 Q&A 후보를 만든다 (R1-4, R2-12). */
 export async function decomposePages(pages: ParsedPage[], opts: { filename: string; maxInputTokens: number }): Promise<DecomposeResult> {
-  const client = getClient();
   const res: DecomposeResult = { drafts: [], pagesSent: 0, pagesSkipped: 0, tokensIn: 0, tokensOut: 0, usd: 0 };
   let budgetTokens = opts.maxInputTokens;
 
@@ -70,29 +69,24 @@ export async function decomposePages(pages: ParsedPage[], opts: { filename: stri
       res.pagesSkipped++;
       continue;
     }
-    assertBudget();
-    const msg = await client.messages.create({
-      model: MODELS.bulk,
-      max_tokens: 1500,
+    const r = await callStructured({
+      purpose: "decompose",
+      tier: "bulk",
+      maxTokens: 1500,
       system: SYSTEM,
-      tools: [TOOL],
-      tool_choice: { type: "tool", name: "emit_qa" },
-      messages: [
-        {
-          role: "user",
-          content: `파일: ${opts.filename}\n페이지 ${p.page_no}${p.title ? ` — ${p.title}` : ""}\n\n${text}`,
-        },
-      ],
+      tool: TOOL,
+      user: `파일: ${opts.filename}
+페이지 ${p.page_no}${p.title ? ` — ${p.title}` : ""}
+
+${text}`,
     });
-    const tin = msg.usage.input_tokens, tout = msg.usage.output_tokens;
-    res.tokensIn += tin;
-    res.tokensOut += tout;
-    res.usd += recordUsage(MODELS.bulk, tin, tout);
-    budgetTokens -= tin;
+    res.tokensIn += r.tokensIn;
+    res.tokensOut += r.tokensOut;
+    res.usd += r.usd;
+    budgetTokens -= r.tokensIn;
     res.pagesSent++;
 
-    const tool = msg.content.find((c) => c.type === "tool_use");
-    const items = (tool && tool.type === "tool_use" ? (tool.input as { items?: Partial<QaDraft>[] }).items : []) ?? [];
+    const items = ((r.toolInput as { items?: Partial<QaDraft>[] } | null)?.items ?? []) as Partial<QaDraft>[];
     for (const it of items) {
       if (!it.question || !it.answer) continue;
       const cat = (CATEGORIES as readonly string[]).includes(it.category ?? "") ? (it.category as Category) : "기능";

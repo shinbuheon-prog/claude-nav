@@ -10,8 +10,8 @@
 ## 외부 연동
 | 대상 | 용도 | 구현 | 인증 | 메모 |
 |---|---|---|---|---|
-| Anthropic API (직접) | 답변 생성·분해 | **구현(내부 v0·평가 전용으로 전환 예정)** | API 키(`ANTHROPIC_API_KEY`) | 고객 경로에서는 쓰지 않는다(ADR-003). 저장은 미국, 추론 기본 글로벌 → [SECURITY_REGION.md](SECURITY_REGION.md) |
-| Amazon Bedrock | 고객 경로 답변·분해·임베딩 | 미구현(B4) | IAM 역할 | 지역 엔드포인트 기본. 접근 권한 확보가 선행(DN-4) |
+| Anthropic API (직접) | 답변 생성·분해 | **구현(내부 v0·평가 전용, 운영은 `AI_ALLOW_DIRECT_ANTHROPIC=1` 명시 시에만)** | API 키(`ANTHROPIC_API_KEY`) | 고객 경로에서는 쓰지 않는다(ADR-003). 저장은 미국, 추론 기본 글로벌 → [SECURITY_REGION.md](SECURITY_REGION.md) |
+| Amazon Bedrock | 고객 경로 답변·분해·임베딩 | **어댑터 구현·미검증(B4, 접근 권한 확보 전)**. 임베딩은 미도입 | IAM 역할 | 지역 엔드포인트 기본. 접근 권한 확보가 선행(DN-4) |
 | Anthropic 공식 문서(HTTP) | 일 1회 수집·변경 감시 | **구현**(`src/lib/docs/`) | 없음 | `support.claude.com`·`platform.claude.com` 등은 `URL + .md` 원문, `www.anthropic.com`은 HTML 본문 추출. 호스트당 1초 간격, 요청 헤더에 연락처, 3회 연속 실패 시 건너뜀. **허용 도메인 목록(`OFFICIAL_DOC_ALLOWLIST`)은 코드에서 아직 강제하지 않음 → B6 전에 강제**. `.md` 주소는 문서화된 계약이 아님(변경 시 조용히 깨질 수 있음) |
 | Claude Enterprise Analytics API | 활동·시트·비용·토큰·채택 | **구현(실키 미검증)**(`src/lib/analytics/`) | 고객 Primary owner가 발급한 `read:analytics` 키, `x-api-key` + `anthropic-version` | `https://api.anthropic.com/v1/organizations/analytics/`. 2026-01-01 이후, 활동 1일 지연, 비용 월 마감+7일까지 수정, 조직당 60 rpm(자체 30 rpm), 커서는 질의에 고정, 금액은 센트 소수 문자열. 키 없이 호출하면 401(경로 실재 확인, 2026-10-17). 응답은 "(Beta)" 표기 |
 | Claude Compliance API | 감사 로그·개별 행동·대화 | 미구현(v2) | 별도 키, 테넌트 opt-in | Analytics가 사용량을 맡는다 |

@@ -4,12 +4,13 @@
 PostgreSQL 하나에 테넌트 데이터·콘텐츠·벡터를 둔다. RLS로 격리하고 Prisma로 마이그레이션한다. 격리 방식은 [ADR-005](adr/005-테넌트-컨텍스트-강제-withTenant와-RLS.md), 배포·변경 규칙은 [DEPLOY.md](DEPLOY.md).
 
 ## Current State (2026-10-17, 실측)
-- Prisma 스키마 27개 모델, 마이그레이션 7개(`init_v0` · `f1_inquiries_official` · `candidate_meta` · `a_bundle` · `f3_analytics` · `b1_tenancy` · **`b3_jobs`**). 로컬 Docker `claude-nav-db`(포트 15432).
+- Prisma 스키마 30개 모델, 마이그레이션 8개(`init_v0` · `f1_inquiries_official` · `candidate_meta` · `a_bundle` · `f3_analytics` · `b1_tenancy` · `b3_jobs` · **`b4_ai_metering`**). 로컬 Docker `claude-nav-db`(포트 15432).
 - **B1 완료(2026-10-18)**: B1 시점 26개(B3 이후 27개) 테이블 **모두**에 RLS(FORCE)와 정책 4개(조회·삽입·수정·삭제)가 있고, 정책·판정 함수·`guard_publish` 트리거가 마이그레이션 `b1_tenancy`에 들어 있다(`prisma/sql/rls.sql`은 대체됨). 앱은 RLS를 우회할 수 없는 역할 `claude_nav_app`(`prisma/sql/roles.sql`)으로 연결하고, 마이그레이션은 `npm run db:migrate`(`MIGRATION_DATABASE_URL`, 테이블 소유자)로만 실행한다. 연결 문자열에 `app.role`을 넣지 않는다.
 - 모든 DB 접근은 `src/lib/tenancy`의 `db`·`runAs`를 거친다(컨텍스트 없으면 오류). 원시 Prisma 클라이언트 import는 ESLint가 막는다. 자동 교차 테넌트 테스트 17개가 모든 테이블의 분류·정책과 읽기·쓰기·교차 삭제를 검증한다(`tests/tenancy.db.test.ts`).
 - `published` 전환은 DB 트리거 `guard_publish()`가 사람 역할만 허용(P2).
 - **B3 완료(2026-10-18)**: `jobs` 테이블(분류 B, 27번째 테이블, 정책 4개)과 부분 유일 인덱스 `jobs_active_key_uniq`가 마이그레이션 `b3_jobs`에 있다. 부분 인덱스는 Prisma 스키마로 표현되지 않아 `db:migrate -- diff`에 나타나지 않는다(정상).
-- 남은 것: `ai_usage_daily`·`tenant_entitlements`·`model_prices`·`mask_entities`·`data_exports` 테이블(아래 "새로 만들 테이블")은 B4~B6에서 만든다.
+- **B4 완료(2026-10-18)**: `ai_usage_daily`(분류 B)·`model_prices`(분류 C, 첫 행에 Sonnet 실측·Haiku 추정 단가)·`tenant_entitlements`(분류 D, 지금은 AI 월 상한 키 하나)가 마이그레이션 `b4_ai_metering`에 있다(이제 총 30개 테이블, 정책 120개). `ai_usage_daily`의 유일 키는 `COALESCE(tenant_id)` 표현식 인덱스라 Prisma 스키마에 나타나지 않는다(정상).
+- 남은 것: `mask_entities`·`data_exports` 테이블(아래 "새로 만들 테이블")은 B5~B6에서 만든다.
 
 ## Schema Overview (현재)
 | 영역 | 테이블 | 메모 |
@@ -27,9 +28,6 @@ PostgreSQL 하나에 테넌트 데이터·콘텐츠·벡터를 둔다. RLS로 �
 ### 새로 만들 테이블
 | 테이블 | 역할 | 결정 |
 |---|---|---|
-| `ai_usage_daily` | 테넌트·일·모델별 호출·토큰·비용·출처(`source`) | ADR-010 |
-| `tenant_entitlements` | 플랜 구간별 기능·한도(월 AI 상한, 사용자 수 등) | ADR-010 |
-| `model_prices` | 모델 ID별 단가와 유효 기간(코드 상수 대체) | ADR-010 |
 | `mask_entities` | 마스킹 사전(운영자 관리, 변경 이력) | T15 |
 | `data_exports` | 내보내기·삭제 요청과 승인·증빙 | ADR-011 |
 

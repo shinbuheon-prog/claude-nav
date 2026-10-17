@@ -1,4 +1,4 @@
-import { assertBudget, getClient, MODELS, recordUsage } from "../ai/client";
+import { callStructured } from "../ai/run";
 import type { Candidate } from "./retrieve";
 
 /** F1-29 생성 출력 스키마 */
@@ -15,7 +15,7 @@ const SYSTEM = `당신은 클래스메소드코리아의 Claude Enterprise 도�
 const TOOL = {
   name: "emit_answer",
   description: "출처 번호가 붙은 문장 목록으로 답을 제출한다.",
-  input_schema: {
+  inputSchema: {
     type: "object" as const,
     properties: {
       unanswerable: { type: "boolean" },
@@ -37,20 +37,19 @@ export function buildContext(cands: Candidate[]): string {
 
 /** F1-32: 호출 1회. 후보 8건을 컨텍스트로 주고 모델이 인용 번호를 고른다. */
 export async function generate(question: string, cands: Candidate[]): Promise<{ out: GenOutput; tokensIn: number; tokensOut: number; usd: number }> {
-  assertBudget();
-  const client = getClient();
-  const msg = await client.messages.create({
-    model: MODELS.answer,
-    max_tokens: 800,
+  const r = await callStructured({
+    purpose: "answer",
+    tier: "answer",
+    maxTokens: 800,
     system: SYSTEM,
-    tools: [TOOL],
-    tool_choice: { type: "tool", name: "emit_answer" },
-    messages: [{ role: "user", content: `질문: ${question}\n\nFAQ 후보:\n${buildContext(cands)}` }],
+    tool: TOOL,
+    user: `질문: ${question}
+
+FAQ 후보:
+${buildContext(cands)}`,
   });
-  const tool = msg.content.find((c) => c.type === "tool_use");
-  const out = (tool && tool.type === "tool_use" ? tool.input : { unanswerable: true, sentences: [], confidence: 0 }) as GenOutput;
-  const usd = recordUsage(MODELS.answer, msg.usage.input_tokens, msg.usage.output_tokens);
-  return { out, tokensIn: msg.usage.input_tokens, tokensOut: msg.usage.output_tokens, usd };
+  const out = (r.toolInput ?? { unanswerable: true, sentences: [], confidence: 0 }) as GenOutput;
+  return { out, tokensIn: r.tokensIn, tokensOut: r.tokensOut, usd: r.usd };
 }
 
 /** F1-22·29 인용 검증기 (순수 함수, 단위 테스트 대상). 후보 밖 번호·빈 인용 문장은 버리고, 남는 문장이 없으면 실패. */

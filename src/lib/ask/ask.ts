@@ -1,5 +1,6 @@
 import { db } from "../tenancy";
-import { hasApiKey } from "../ai/client";
+import { aiAvailable } from "../ai/provider";
+import { AiLimitError } from "../ai/types";
 import { humanizeAiError } from "../ai/errors";
 import { cacheKey } from "./normalize";
 import { retrieve, type Candidate } from "./retrieve";
@@ -122,7 +123,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
 
   // ③ 생성 (후보가 없거나 키가 없으면 바로 미해결)
   const ctx = cands.slice(0, CONTEXT_N);
-  if (ctx.length === 0 || !hasApiKey()) {
+  if (ctx.length === 0 || !aiAvailable()) {
     return await unanswerable(question, key, candidateLog, ctx.length === 0 ? "no_candidates" : "no_api_key");
   }
   try {
@@ -140,6 +141,8 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     });
     return finish({ inquiryId: saved.id, stage: "generated", answer, citations, candidates: candidateLog, tokensIn: g.tokensIn, tokensOut: g.tokensOut, usd: g.usd }, citations, plan);
   } catch (e) {
+    // 한도에 닿으면 호출하지 않고 "확인 필요"로만 돌려보낸다(ADR-010). 오류가 아니라 정상 동작이다
+    if (e instanceof AiLimitError) return await unanswerable(question, key, candidateLog, "ai_limit");
     const reason = humanizeAiError(e);
     const saved = await db.inquiry.create({ data: { question, cacheKey: key, stage: "error", candidates: candidateLog, status: "needs_review", answerMd: null } });
     await db.auditEvent.create({ data: { action: "inquiry.error", targetType: "inquiry", targetId: saved.id, diff: { reason: String(e).slice(0, 500) } } });

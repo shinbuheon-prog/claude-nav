@@ -1,6 +1,6 @@
 import { db } from "@/lib/tenancy";
 import { definePage, ROLES } from "@/lib/auth/guard";
-import { hasApiKey } from "@/lib/ai/client";
+import { aiAvailable } from "@/lib/ai/provider";
 import { isBulkEligible } from "@/lib/review/gates";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -54,7 +54,7 @@ async function AssetsPageImpl() {
       </div>
       <IngestForms localIngest={localPathIngestEnabled()} />
       <Card>
-        <CardHeader className="pb-2"><CardTitle className="text-sm">등록된 파일 {assets.length}건 {hasApiKey() ? "" : "· AI 분해는 API 키 입력 후 가능"}</CardTitle></CardHeader>
+        <CardHeader className="pb-2"><CardTitle className="text-sm">등록된 파일 {assets.length}건 {aiAvailable() ? "" : "· AI 분해는 API 키 입력 후 가능"}</CardTitle></CardHeader>
         <CardContent>
           <table className="w-full text-sm">
             <thead className="text-left text-muted-foreground">
@@ -69,7 +69,7 @@ async function AssetsPageImpl() {
                   <td className="tabular-nums">{a._count.pages}</td>
                   <td><Badge variant={a.status === "failed" ? "destructive" : a.status === "decomposed" ? "default" : "secondary"}>{a.status}</Badge></td>
                   <td className="tabular-nums">{a._count.candidates} ({pendingByAsset[a.id] ?? 0})</td>
-                  <td><AssetRowActions assetId={a.id} status={a.status} pending={pendingByAsset[a.id] ?? 0} bulk={bulkByAsset[a.id] ?? 0} unspecified={unspecifiedByAsset[a.id] ?? 0} aiReady={hasApiKey()} decomposing={decomposing.has(a.id)} /></td>
+                  <td><AssetRowActions assetId={a.id} status={a.status} pending={pendingByAsset[a.id] ?? 0} bulk={bulkByAsset[a.id] ?? 0} unspecified={unspecifiedByAsset[a.id] ?? 0} aiReady={aiAvailable()} decomposing={decomposing.has(a.id)} /></td>
                 </tr>
               ))}
               {assets.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-muted-foreground">아직 없습니다. 위에서 76문항 매핑부터 들여오세요.</td></tr>}

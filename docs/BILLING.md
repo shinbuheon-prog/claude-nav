@@ -5,7 +5,7 @@ Enterprise 라이선스와 별도로 받는 유료 구독의 구조와, 구독�
 
 ## Current State
 - 구간·금액은 **권장안이며 미확정**(PRD §9-2). **금액은 파일럿 원가를 실측한 뒤 확정한다.**
-- 구현은 `subscriptions` 테이블 정의뿐이고 계량·한도·원가 화면은 없다. AI 비용은 전역 파일 장부(`data/tmp/budget.json`) 하나뿐이라 고객별 원가를 알 수 없다 → B4에서 해결.
+- 구현은 `subscriptions` 테이블 정의와 AI 계량·한도(B4)다. 원가·마진 화면과 청구는 아직 없다. AI 비용은 전역 파일 장부(`data/tmp/budget.json`) 하나뿐이라 고객별 원가를 알 수 없다 → B4에서 해결.
 
 ## 구독 모델 (권장안)
 | 구간 | Enterprise 시트 | 포함 |
@@ -23,7 +23,7 @@ Enterprise 라이선스와 별도로 받는 유료 구독의 구조와, 구독�
 - 변경은 운영자만(P2), 변경 이력은 `audit_events`.
 
 ## AI 계량·상한 (T8·O3)
-- 모든 AI 호출을 `ai_usage_daily(tenant_id, day, model, source, calls, tokens_in, tokens_out, cost_usd)`에 기록한다. 단가는 `model_prices`(유효 기간 포함)에서 읽는다.
+- **구현(B4)**: 모든 AI 호출을 `ai_usage_daily(tenant_id, day, model, purpose, source, calls, tokens_in, tokens_out, cost_micro_usd, price_basis)`에 누적한다(금액은 마이크로달러 정수). 단가는 `model_prices`(변경 이력, 시행일 기준)에서 읽는다. 상세는 [ARCHITECTURE.md](ARCHITECTURE.md) §6.
 - 상한은 두 층: **테넌트 월 상한**(entitlements)과 **전체 일 상한**(안전장치). 호출 전에 DB로 검사한다.
 - 테넌트 월 상한에 닿으면 FAQ 직반환만 동작하고(AI 생성 중단), 운영자에게 알림. 증액은 운영자 승인.
 - 전체 일 상한 80% 도달은 P1 즉시 알림(ADR-007).

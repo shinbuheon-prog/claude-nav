@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { db } from "@/lib/tenancy";
 import { definePage, ROLES } from "@/lib/auth/guard";
-import { budgetStatus, hasApiKey, MODELS } from "@/lib/ai/client";
+import { aiStatus } from "@/lib/ai/provider";
+import { getAiProvider } from "@/lib/ai/provider";
+import { usageSummary } from "@/lib/ai/meter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { pendingReconfirmCount } from "@/lib/docs/reconfirm";
@@ -18,7 +20,10 @@ async function HomeImpl() {
     db.content.count({ where: { status: "published" } }),
     pendingReconfirmCount(),
   ]);
-  const b = budgetStatus();
+  const ai = aiStatus();
+  const u = await usageSummary();
+  const provider = ai.provider ? getAiProvider() : null;
+  const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(micro < 10_000 ? 4 : 2)}`;
   const tiles = [
     ["자산 파일", assets, "/assets"],
     ["검수 대기", pending, "/review"],
@@ -50,24 +55,38 @@ async function HomeImpl() {
       </div>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm">AI 호출 상태 (R1-2 · R2-12)</CardTitle>
+          <CardTitle className="text-sm">AI 호출 상태 (ADR-003·010)</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-1 text-sm">
+        <CardContent className="space-y-2 text-sm">
           <div>
-            API 키:{" "}
-            {hasApiKey() ? (
-              <Badge>설정됨</Badge>
-            ) : (
-              <Badge variant="destructive">없음 — .env.local의 ANTHROPIC_API_KEY를 직접 입력하세요. 파싱·76문항 들여오기·검수는 키 없이 동작합니다.</Badge>
-            )}
+            제공자: {ai.provider ? <code>{ai.provider}</code> : <Badge variant="destructive">설정 오류</Badge>}{" "}
+            {ai.available ? <Badge>호출 가능</Badge> : <Badge variant="destructive">호출 불가 — {ai.error ?? "키·설정이 없습니다(파싱·76문항 들여오기·검수는 키 없이 동작합니다)"}</Badge>}
           </div>
+          {provider && (
+            <div>
+              모델: 분해 <code>{provider.modelFor("bulk") || "미설정"}</code> · 답변 <code>{provider.modelFor("answer") || "미설정"}</code>
+            </div>
+          )}
           <div>
-            모델: 분해 <code>{MODELS.bulk}</code> · 답변 <code>{MODELS.answer}</code>
+            오늘(KST) 전체 {usd(u.today.micro)} / 상한 {usd(u.today.limitMicro)} · 호출 {u.today.calls}회 · 토큰 {u.today.tokensIn}/{u.today.tokensOut}{" "}
+            <span className="text-muted-foreground">{u.today.estimate ? "(추정 단가 포함)" : "(실측 단가)"}</span>
           </div>
-          <div>
-            오늘 사용: ${b.usd.toFixed(4)} / 상한 ${b.limitUsd} · 호출 {b.calls}회 · 토큰 {b.tokensIn}/{b.tokensOut}{" "}
-            <span className="text-muted-foreground">(단가 라벨: 답변 실측 · 분해 {b.priceLabel})</span>
-          </div>
+          {u.tenants.length > 0 && (
+            <table className="w-full text-xs">
+              <thead className="text-left text-muted-foreground"><tr><th>이번 달 (KST)</th><th>호출</th><th>토큰 입/출</th><th>비용</th><th>월 상한</th></tr></thead>
+              <tbody>
+                {u.tenants.map((t) => (
+                  <tr key={t.tenantId ?? "internal"} className="border-t">
+                    <td className="py-1">{t.name}</td>
+                    <td className="tabular-nums">{t.calls}</td>
+                    <td className="tabular-nums">{t.tokensIn}/{t.tokensOut}</td>
+                    <td className={`tabular-nums ${t.limitMicro && t.micro >= t.limitMicro * 0.8 ? "text-destructive" : ""}`}>{usd(t.micro)}{t.estimate ? " (추정)" : ""}</td>
+                    <td className="tabular-nums">{t.limitMicro ? usd(t.limitMicro) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </CardContent>
       </Card>
     </div>

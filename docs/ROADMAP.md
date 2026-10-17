@@ -13,7 +13,7 @@
 - [x] **B1 테넌트 컨텍스트**(2026-10-18 완료): DB 역할 분리, `withTenant`, 전 호출부 이전, 린트 금지 규칙, 모든 테이블 `tenant_id`·정책 마이그레이션, 자동 교차 테넌트 테스트 (**G3, 최우선**)
 - [x] **B2 인증 계층**(2026-10-18 완료, 코드 측): `requireSession`·`defineAction`/`definePage`, 공급자 어댑터(dev 동작·Cognito 토큰 검증), 모든 action·page 게이트와 소스 스캔·역할 표 테스트, 로컬 경로 입력 개발 전용화 (G1·G2). **Cognito 로그인 흐름·MFA·초대는 B7(DN-3) 이후**
 - [x] **B3 작업 큐**(2026-10-18 완료): `jobs` 테이블·큐·작업자·일 1회 스케줄 진입점, 문서 확인·Analytics 수집·AI 분해를 작업으로 이전, 화면의 "최근 작업". 파싱(`ingest.parse`)은 B5로 이월 (G4 일부)
-- [ ] B4 AI 제공자 인터페이스 + `ai_usage_daily` 계량·테넌트 상한, 전역 파일 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 (G9, DN-4)
+- [x] **B4 AI 제공자 인터페이스 + 계량**(2026-10-18 완료): `callStructured` 단일 진입점, 어댑터(anthropic·bedrock·fake), `ai_usage_daily`·`model_prices`·`tenant_entitlements`, 전체·테넌트 월 한도와 80%·100% 이벤트, 전역 파일 장부 폐기. **Bedrock 어댑터는 접근 권한 확보 후 실검증(DN-4)** (G9)
 - [ ] B5 저장소·비밀·마스킹 사전 추상화(로컬/S3, 파일/Secrets Manager, DB 사전) (G4·G5)
 - [ ] B6 관측성·보존: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제, `OFFICIAL_DOC_ALLOWLIST` 강제 (G6)
 - [ ] B7 IaC·이미지·파이프라인: Dockerfile(웹·작업자), CDK(staging), 배포 파이프라인(Actions는 2026-11-01 이후) (G7·G8, DN-3)

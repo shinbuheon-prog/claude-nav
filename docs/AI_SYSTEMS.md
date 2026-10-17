@@ -6,7 +6,8 @@
 ## Current State (2026-10-17, 실측)
 - 구현됨: F6 분해(`ai/decompose.ts`)·F1 생성(`ask/answer.ts`) 코드와 인용 검증기. **AI 실호출은 크레딧 부족으로 검증하지 못했다.** FAQ 직반환 경로는 검증됨.
 - 검색은 어휘 검색(`pg_trgm`)뿐이고 **임베딩은 코드에서 쓰지 않는다**(테이블만 있음). 골든 세트로 재현율을 먼저 측정하고 도입을 결정한다(ADR-003).
-- 비용 장부는 전역 파일 1개 → 테넌트별 DB 계량으로 교체 예정(B4, ADR-010).
+- **B4 완료(2026-10-18)**: 모든 AI 호출은 `src/lib/ai/run.ts`의 `callStructured` 한 곳을 거친다(제공자 선택 → 한도 검사 → 호출 → 계량). 기능 코드(분해·답변)는 프롬프트와 출력 스키마(도구 정의)만 알고 제공자·모델 ID는 모른다. 전역 파일 장부는 없어지고 `ai_usage_daily`·`model_prices`·`tenant_entitlements`가 대신한다. 자세한 구조는 [ARCHITECTURE.md](ARCHITECTURE.md) §6.
+- 제공자: `anthropic`(내부 v0·평가 전용, 실동작) · `bedrock`(Converse API, **미검증 — 접근 권한 확보 전, 요청·응답 변환만 가짜 클라이언트로 계약 테스트**, DN-4) · `fake`(시험용). 운영에서는 `AI_PROVIDER` 지정이 필수이고 anthropic은 `AI_ALLOW_DIRECT_ANTHROPIC=1` 없이는 거부된다.
 - **결정(ADR-003)**: AI 호출을 제공자 인터페이스(`answer`·`decompose`·`embed`) 뒤로 옮기고, v1 고객 경로는 Bedrock 지역 엔드포인트가 기본이다. Anthropic 직접 호출은 내부 v0·평가 전용이며 **고객 경로에는 폴백이 없다**(장애·상한 시 FAQ 직반환과 "확인 필요"). 프롬프트는 `ref/prompts/`에 둔다.
 
 ## 모델
