@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { db } from "@/lib/tenancy";
 import { definePage, ROLES } from "@/lib/auth/guard";
+import { JobsPanel } from "@/components/jobs-panel";
+import { recentJobs } from "@/lib/jobs/view";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { fmtUsd, shares } from "@/lib/analytics/calc";
@@ -53,6 +55,7 @@ async function UsagePageImpl({ searchParams }: { searchParams: Promise<{ tenant?
   const tenants = await db.tenant.findMany({ orderBy: { createdAt: "asc" }, select: { id: true, name: true } });
   const current = tenants.find((t) => t.id === sp.tenant) ?? tenants[0];
   const v = current ? await loadUsage(current.id) : null;
+  const jobs = current ? await recentJobs(["analytics.collect"], { tenantId: current.id }) : [];
 
   return (
     <div className="space-y-5">
@@ -74,6 +77,12 @@ async function UsagePageImpl({ searchParams }: { searchParams: Promise<{ tenant?
           <CreateTenantForm />
         </CardContent>
       </Card>
+
+      {current && (
+        <Card>
+          <CardContent className="py-3"><JobsPanel jobs={jobs} title="최근 수집 작업" /></CardContent>
+        </Card>
+      )}
 
       {!v && <p className="py-10 text-center text-muted-foreground">테넌트가 없습니다. 위에서 만들거나, 시연 데이터는 <code>npm run seed:usage-demo</code>로 넣으세요.</p>}
 

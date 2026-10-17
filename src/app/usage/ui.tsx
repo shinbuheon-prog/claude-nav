@@ -42,7 +42,7 @@ export function KeyPanel({ tenantId, status, last4, hasKey }: { tenantId: string
         <Button type="submit" size="sm" variant="secondary" disabled={pending}>{pending ? "검증 중…" : "검증 후 등록"}</Button>
         {hasKey && status !== "revoked" && (
           <>
-            <Button type="button" size="sm" disabled={busy} onClick={() => start(async () => setMsg(await collectNowAction(tenantId)))}>{busy ? "수집 중… (1분쯤)" : "지금 수집"}</Button>
+            <Button type="button" size="sm" disabled={busy} onClick={() => start(async () => setMsg(await collectNowAction(tenantId)))}>{busy ? "등록 중…" : "지금 수집"}</Button>
             <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => start(async () => setMsg(await revokeKeyAction(tenantId)))}>키 폐기</Button>
           </>
         )}

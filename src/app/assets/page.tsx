@@ -8,11 +8,15 @@ import { IngestForms, AssetRowActions, CheckDocsButton, IgnoreCandidateButton } 
 import { MAX_FAILS } from "@/lib/docs/check";
 import { kstStamp } from "@/lib/utils";
 import { localPathIngestEnabled } from "@/lib/ingest/local";
+import { JobsPanel } from "@/components/jobs-panel";
+import { activeDecomposeAssetIds, recentJobs } from "@/lib/jobs/view";
 // DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
 export const dynamic = "force-dynamic";
 
 
 async function AssetsPageImpl() {
+  const decomposing = await activeDecomposeAssetIds();
+  const jobs = await recentJobs(["ai.decompose", "docs.check"]);
   const assets = await db.asset.findMany({
     orderBy: { createdAt: "desc" },
     include: { _count: { select: { candidates: true, pages: true } } },
@@ -65,13 +69,16 @@ async function AssetsPageImpl() {
                   <td className="tabular-nums">{a._count.pages}</td>
                   <td><Badge variant={a.status === "failed" ? "destructive" : a.status === "decomposed" ? "default" : "secondary"}>{a.status}</Badge></td>
                   <td className="tabular-nums">{a._count.candidates} ({pendingByAsset[a.id] ?? 0})</td>
-                  <td><AssetRowActions assetId={a.id} status={a.status} pending={pendingByAsset[a.id] ?? 0} bulk={bulkByAsset[a.id] ?? 0} unspecified={unspecifiedByAsset[a.id] ?? 0} aiReady={hasApiKey()} /></td>
+                  <td><AssetRowActions assetId={a.id} status={a.status} pending={pendingByAsset[a.id] ?? 0} bulk={bulkByAsset[a.id] ?? 0} unspecified={unspecifiedByAsset[a.id] ?? 0} aiReady={hasApiKey()} decomposing={decomposing.has(a.id)} /></td>
                 </tr>
               ))}
               {assets.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-muted-foreground">아직 없습니다. 위에서 76문항 매핑부터 들여오세요.</td></tr>}
             </tbody>
           </table>
         </CardContent>
+      </Card>
+      <Card>
+        <CardContent className="py-3"><JobsPanel jobs={jobs} title="최근 작업 (AI 분해 · 공식 문서 확인)" /></CardContent>
       </Card>
       <Card>
         <CardHeader className="flex-row flex-wrap items-center gap-3 space-y-0 pb-2">

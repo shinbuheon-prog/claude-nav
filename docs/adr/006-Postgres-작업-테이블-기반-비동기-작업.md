@@ -15,3 +15,8 @@ Postgres `jobs` 테이블(`FOR UPDATE SKIP LOCKED`)과 작업자 프로세스, E
 
 ## 관련
 - `docs/PRODUCTION_READINESS.md`, `docs/ARCHITECTURE.md`
+
+## 구현 결과 (B3, 2026-10-18)
+- `jobs` 테이블(RLS 분류 B)·큐·작업자·핸들러 3종(`docs.check`·`analytics.collect`·`ai.decompose`)·일 1회 스케줄 진입점. 구조와 규칙은 [ARCHITECTURE.md](../ARCHITECTURE.md) §5.
+- 판단: ① `ingest.parse`는 파일이 로컬 디스크에 있어 저장소 추상화(B5) 없이는 작업으로 옮길 수 없어 B5로 미룬다(파싱은 요청 안에서 수 초). `retention.purge`는 B6. ② 핸들러가 "처리했으나 실패"(`ok:false`)를 돌려주면 재시도하지 않는다 — 키 거부·연속 실패 건너뜀은 다시 해도 같기 때문. ③ 로컬 작업 스케줄러가 부르는 `docs:check`·`analytics:collect`는 "작업 등록 + 같은 프로세스에서 즉시 처리"로 바뀌어 기존 등록 명령이 그대로 동작한다. 운영에서는 `jobs:schedule`(EventBridge) + 상시 작업자가 같은 일을 한다.
+- 발견: 페이지 아래의 서버 컴포넌트는 `runAs` 컨텍스트 밖에서 렌더링된다(B1의 "컨텍스트 없으면 오류"가 즉시 잡아 줬다). DB 읽기는 페이지 함수에서 하고 props로 넘긴다 — `CLAUDE.md`에 규칙으로 추가.

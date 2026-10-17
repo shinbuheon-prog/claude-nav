@@ -19,6 +19,7 @@ export const RLS_CLASSES: Record<string, RlsClass> = {
   inquiries: "B",
   users: "B",
   audit_events: "B",
+  jobs: "B",
   usage_uploads: "B",
   usage_rows: "B",
   analytics_raw: "B",

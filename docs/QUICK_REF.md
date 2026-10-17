@@ -14,6 +14,8 @@ npm run verify                    # 릴리스 게이트 한 줄: lint · 타입 
 npm run lint && npm test          # 단위 테스트. DB 테스트는 건너뜀
 npm run db:migrate                # 마이그레이션 실행(MIGRATION_DATABASE_URL, 테이블 소유자 역할). -- status | diff 도 가능
 npm run test:db                   # 개발 DB 통합 테스트(승인 게이트·DB 트리거·문서 변경 감시 흐름). docker의 claude-nav-db 필요, 만든 행은 직접 지움
+npm run worker                    # 작업 큐 작업자(상시). 화면의 "지금 확인/수집/AI 분해"는 작업만 등록하므로 개발에서도 이 프로세스가 떠 있어야 처리된다. -- --once 는 대기 작업을 모두 처리하고 종료
+npm run jobs:schedule             # 오늘(KST)의 공식 문서 확인·키 등록 테넌트별 수집 작업을 큐에 등록(이미 있으면 건너뜀). 운영은 EventBridge가 호출
 npm run docs:check                # 공식 문서 변경 확인 + 일별 지표 스냅샷 (25건, 호스트당 1초 간격이라 30초쯤). -- --force면 건너뛰던 문서도 재시도
 npm run insights:snapshot         # 일별 지표 스냅샷만 저장 (같은 날 docs:check가 남긴 공식 커버리지 값은 보존)
 npm run analytics:collect         # 키가 등록된 테넌트의 Analytics 수집 (호출 사이 2초, 테넌트당 1분쯤). -- --force 재시도, -- --tenant <id> 한 곳만

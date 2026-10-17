@@ -70,7 +70,7 @@ export function IngestForms({ localIngest }: { localIngest: boolean }) {
   );
 }
 
-export function AssetRowActions({ assetId, status, pending, bulk, unspecified, aiReady }: { assetId: string; status: string; pending: number; bulk: number; unspecified: number; aiReady: boolean }) {
+export function AssetRowActions({ assetId, status, pending, bulk, unspecified, aiReady, decomposing }: { assetId: string; status: string; pending: number; bulk: number; unspecified: number; aiReady: boolean; decomposing: boolean }) {
   const [msg, setMsg] = useState<ActionResult | null>(null);
   const [busy, start] = useTransition();
   const [plan, setPlan] = useState("enterprise");
@@ -78,8 +78,8 @@ export function AssetRowActions({ assetId, status, pending, bulk, unspecified, a
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-1">
         {status === "parsed" && (
-          <Button size="sm" variant="outline" disabled={!aiReady || busy} title={aiReady ? "" : "API 키 필요"} onClick={() => start(async () => setMsg(await decomposeAction(assetId)))}>
-            {busy ? "분해 중…" : "AI 분해"}
+          <Button size="sm" variant="outline" disabled={!aiReady || busy || decomposing} title={aiReady ? "" : "API 키 필요"} onClick={() => start(async () => setMsg(await decomposeAction(assetId)))}>
+            {busy ? "등록 중…" : decomposing ? "분해 대기·진행 중" : "AI 분해"}
           </Button>
         )}
         {bulk > 0 && (
@@ -117,7 +117,7 @@ export function CheckDocsButton() {
   return (
     <div className="flex items-center gap-2">
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => start(async () => setMsg(await checkDocsAction()))}>
-        {busy ? "확인 중… (30초쯤)" : "지금 확인"}
+        {busy ? "등록 중…" : "지금 확인"}
       </Button>
       <Msg r={msg} />
     </div>

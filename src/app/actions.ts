@@ -4,18 +4,18 @@ import fs from "node:fs";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { humanizeAiError } from "@/lib/ai/errors";
-import { decomposeAsset, importQa76, registerAndParse, uploadsDir } from "@/lib/ingest/ingest";
+import { enqueue } from "@/lib/jobs/queue";
+import { importQa76, registerAndParse, uploadsDir } from "@/lib/ingest/ingest";
 import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
 import { importOfficialIndex } from "@/lib/ask/official";
 import { LOCAL_INGEST_DENIED, localPathIngestEnabled } from "@/lib/ingest/local";
-import { checkOfficialDocs, ignoreCandidate } from "@/lib/docs/check";
+import { ignoreCandidate } from "@/lib/docs/check";
 import { clearReconfirms, startRevision } from "@/lib/docs/reconfirm";
 import { db } from "@/lib/tenancy";
 import { defineAction, ROLES } from "@/lib/auth/guard";
 import type { SessionRole } from "@/lib/auth/types";
-import { collectTenant } from "@/lib/analytics/collect";
 import { registerKey, revokeKey } from "@/lib/analytics/keys";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
@@ -58,12 +58,15 @@ export const uploadAction = act("uploadAction", ROLES.operator, async (_: Action
   }
 });
 
+/** AI 분해는 오래 걸려서 작업으로 등록한다. 진행 상황은 자산 화면의 "최근 작업"에 보인다. */
 export const decomposeAction = act("decomposeAction", ROLES.operator, async (assetId: string): Promise<ActionResult> => {
   try {
-    const r = await decomposeAsset(assetId);
+    const asset = await db.asset.findUnique({ where: { id: assetId }, select: { tenantId: true, status: true } });
+    if (!asset) return { ok: false, message: "파일을 찾을 수 없습니다." };
+    if (asset.status !== "parsed") return { ok: false, message: "파싱이 끝난 파일만 분해할 수 있습니다." };
+    const r = await enqueue({ type: "ai.decompose", tenantId: asset.tenantId, payload: { assetId }, key: `ai.decompose:${assetId}`, actor: "operator" });
     revalidatePath("/assets");
-    revalidatePath("/review");
-    return { ok: true, message: `후보 ${r.drafts.length}건 생성 · 페이지 ${r.pagesSent}건 전송/${r.pagesSkipped}건 건너뜀 · 토큰 ${r.tokensIn}/${r.tokensOut} · $${r.usd.toFixed(4)}` };
+    return { ok: true, message: r.deduped ? "이미 분해 작업이 진행 중입니다." : "분해 작업을 등록했습니다. 아래 최근 작업에서 진행을 확인하세요." };
   } catch (e) {
     return fail(e);
   }
@@ -217,16 +220,12 @@ export const bulkApproveAction = act("bulkApproveAction", ROLES.operator, async 
 
 // ───────── 공식 문서 변경 감시 (#1) ─────────
 
-/** RV-42 "지금 확인": 건너뛰던 문서도 다시 시도한다. 호스트당 1초 간격이라 25건이면 30초쯤 걸린다. */
+/** RV-42 "지금 확인": 건너뛰던 문서도 다시 시도하는 작업을 등록한다. 호스트당 1초 간격이라 25건이면 30초쯤 걸린다. */
 export const checkDocsAction = act("checkDocsAction", ROLES.operator, async (): Promise<ActionResult> => {
   try {
-    const r = await checkOfficialDocs({ force: true });
+    const r = await enqueue({ type: "docs.check", payload: { force: true }, key: "docs.check", actor: "operator" });
     revalidatePath("/assets");
-    revalidatePath("/review");
-    revalidatePath("/");
-    const parts = [`확인 ${r.checked}건`, `변경 ${r.changed.length}`, `기준선 ${r.baselines.length}`, `실패 ${r.failed.length}`];
-    if (r.discovery) parts.push(r.discovery.error ? `신규 후보 조회 실패(${r.discovery.error})` : `신규 후보 +${r.discovery.added}`);
-    return { ok: r.failed.length === 0, message: parts.join(" · ") + (r.failed.length ? ` — 실패: ${r.failed.map((f) => f.code).join(", ")}` : "") };
+    return { ok: true, message: r.deduped ? "이미 확인 작업이 진행 중입니다." : "확인 작업을 등록했습니다. 30초쯤 걸립니다." };
   } catch (e) {
     return fail(e);
   }
@@ -305,15 +304,12 @@ export const revokeKeyAction = act("revokeKeyAction", ROLES.operator, async (ten
   }
 });
 
-/** 키가 등록된 테넌트의 "지금 수집". 연속 실패로 건너뛰던 곳도 다시 시도한다. 호출 사이 2초라 1분쯤 걸린다. */
+/** 키가 등록된 테넌트의 "지금 수집": 연속 실패로 건너뛰던 곳도 다시 시도하는 작업을 등록한다. 호출 사이 2초라 1분쯤 걸린다. */
 export const collectNowAction = act("collectNowAction", ROLES.operator, async (tenantId: string): Promise<ActionResult> => {
   try {
-    const r = await collectTenant(tenantId, { force: true });
+    const r = await enqueue({ type: "analytics.collect", tenantId, payload: { force: true }, key: `analytics.collect:${tenantId}`, actor: "operator" });
     revalidatePath("/usage");
-    if (r.skipped) return { ok: false, message: r.skipped };
-    if (r.authFailed) return { ok: false, message: "키가 거부되었습니다. 새 키를 등록하세요." };
-    const parts = Object.entries(r.sections).map(([k, v]) => `${k} ${v.ok ? `✓${v.rows != null ? ` ${v.rows}행` : ""}` : `✗ ${v.note ?? ""}`}`);
-    return { ok: Object.values(r.sections).every((s) => s.ok), message: `수집 완료(호출 ${r.calls}회): ${parts.join(" · ")}${r.truncated ? " · 그룹 분해 일부 생략" : ""}` };
+    return { ok: true, message: r.deduped ? "이미 수집 작업이 진행 중입니다." : "수집 작업을 등록했습니다. 1분쯤 걸립니다." };
   } catch (e) {
     return fail(e);
   }

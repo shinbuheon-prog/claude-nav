@@ -25,12 +25,12 @@
 | 영역 | 액션 | 필요 역할 | 비고 |
 |---|---|---|---|
 | 자산 | `ingestPathAction`·`importQa76Action`·`importOfficialAction` | cm_operator + **개발 전용 플래그** | 로컬 경로 읽기. 운영에서는 항상 거부, 개발에서는 `ENABLE_LOCAL_PATH_INGEST=1`일 때만 |
-| 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | → 작업 등록(B3) |
+| 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | `decomposeAction`은 `ai.decompose` 작업을 등록만 한다(B3). 업로드·파싱은 요청 안에서 수행(B5에서 작업으로) |
 | 검수 | `approveAction`·`rejectAction`·`mergeAction`·`bulkApproveAction`·`assignPlanAction` | cm_operator | 승인은 사람만(P2) |
 | 문의 | `askAction`, `verdictAction`, `resolveAction` | any(member·tenant_admin·cm_operator), cm_operator, cm_operator | 임직원이 쓸 수 있는 유일한 진입점. 임직원 화면은 F2 이후 |
 | 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |
-| 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 작업 등록으로(B3) |
-| 사용량 | `createTenantAction`, `registerKeyAction`, `revokeKeyAction`, `collectNowAction`, `setGroupNameAction` | cm_operator | `collectNowAction`은 작업 등록으로(B3) |
+| 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 `docs.check` 작업 등록(B3) |
+| 사용량 | `createTenantAction`, `registerKeyAction`, `revokeKeyAction`, `collectNowAction`, `setGroupNameAction` | cm_operator | `collectNowAction`은 `analytics.collect` 작업 등록(B3) |
 
 형태: `act(name, ROLES.x, handler)`(= `defineAction`)가 세션 검사 → 역할 검사 → `runAs(세션 컨텍스트)`를 한 번에 거친다. 입력 검증·감사 기록은 각 핸들러가 한다. 게이트가 없는 export는 테스트가 실패시킨다.
 

@@ -12,6 +12,8 @@
     "docs:check": "tsx scripts/docs-check.mts",
     "insights:snapshot": "tsx scripts/insights-snapshot.mts",
     "analytics:collect": "tsx scripts/analytics-collect.mts",
+    "worker": "tsx scripts/worker.mts",
+    "jobs:schedule": "tsx scripts/jobs-schedule.mts",
     "seed:usage-demo": "tsx scripts/dev/seed-usage-demo.mts",
     "seed:docs-demo": "tsx scripts/dev/seed-docs-demo.mts",
     "demo:capture": "tsx scripts/demo/capture.mts",

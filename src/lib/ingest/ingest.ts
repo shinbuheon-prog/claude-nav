@@ -57,23 +57,26 @@ export async function decomposeAsset(assetId: string) {
     asset.pages.map((p) => ({ page_no: p.pageNo, title: p.title ?? "", text: p.text })),
     { filename: asset.filename, maxInputTokens: maxTokens },
   );
-  if (r.drafts.length) {
-    await db.qaCandidate.createMany({
-      data: r.drafts.map((d) => ({
-        assetId,
-        pageNo: d.source_page,
-        question: d.question,
-        answer: d.answer,
-        category: d.category,
-        confidence: d.confidence,
-        needsValidityTag: d.needs_validity_tag,
-        validityHints: d.validity_hints,
-        maskHints: d.mask_hints,
-        ...suggestMeta(d.question, d.answer, d.category),
-      })),
-    });
-  }
-  await db.asset.update({ where: { id: assetId }, data: { status: "decomposed" } });
+  // 후보 저장과 상태 전환은 한 트랜잭션: 작업이 중간에 죽어 재시도돼도 후보가 두 번 쌓이지 않는다
+  await db.$transaction(async (tx) => {
+    if (r.drafts.length) {
+      await tx.qaCandidate.createMany({
+        data: r.drafts.map((d) => ({
+          assetId,
+          pageNo: d.source_page,
+          question: d.question,
+          answer: d.answer,
+          category: d.category,
+          confidence: d.confidence,
+          needsValidityTag: d.needs_validity_tag,
+          validityHints: d.validity_hints,
+          maskHints: d.mask_hints,
+          ...suggestMeta(d.question, d.answer, d.category),
+        })),
+      });
+    }
+    await tx.asset.update({ where: { id: assetId }, data: { status: "decomposed" } });
+  });
   return r;
 }
 

@@ -12,7 +12,7 @@
 - [x] B0 `npm run verify`(lint·타입·단위·DB 통합·빌드·운영 의존성 audit) + 문서 정합성 (G8 일부) — 2026-10-18
 - [x] **B1 테넌트 컨텍스트**(2026-10-18 완료): DB 역할 분리, `withTenant`, 전 호출부 이전, 린트 금지 규칙, 모든 테이블 `tenant_id`·정책 마이그레이션, 자동 교차 테넌트 테스트 (**G3, 최우선**)
 - [x] **B2 인증 계층**(2026-10-18 완료, 코드 측): `requireSession`·`defineAction`/`definePage`, 공급자 어댑터(dev 동작·Cognito 토큰 검증), 모든 action·page 게이트와 소스 스캔·역할 표 테스트, 로컬 경로 입력 개발 전용화 (G1·G2). **Cognito 로그인 흐름·MFA·초대는 B7(DN-3) 이후**
-- [ ] B3 작업 큐: `jobs` 테이블·작업자 진입점, 문서 확인·Analytics 수집·파싱·AI 분해를 작업으로 이전 (G4 일부)
+- [x] **B3 작업 큐**(2026-10-18 완료): `jobs` 테이블·큐·작업자·일 1회 스케줄 진입점, 문서 확인·Analytics 수집·AI 분해를 작업으로 이전, 화면의 "최근 작업". 파싱(`ingest.parse`)은 B5로 이월 (G4 일부)
 - [ ] B4 AI 제공자 인터페이스 + `ai_usage_daily` 계량·테넌트 상한, 전역 파일 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 (G9, DN-4)
 - [ ] B5 저장소·비밀·마스킹 사전 추상화(로컬/S3, 파일/Secrets Manager, DB 사전) (G4·G5)
 - [ ] B6 관측성·보존: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제, `OFFICIAL_DOC_ALLOWLIST` 강제 (G6)

@@ -11,7 +11,8 @@
 - 기능: 자산화(F6), 문의창구(F1), 공식 문서 감시, 지식 자산 현황, 사용량 대시보드(F3, 실키 미검증).
 - **B1 완료(2026-10-18)**: 모든 DB 접근이 `withTenant`에 해당하는 `db`·`runAs` 컨텍스트를 거치고(컨텍스트 없으면 오류), 앱 DB 역할은 RLS를 우회할 수 없으며, 26개 테이블 전부에 정책이 있고, 자동 교차 테넌트 테스트가 게이트다.
 - **B2 완료(2026-10-18, 코드 측)**: 모든 진입점이 서버 게이트(세션·역할)를 거치고 로컬 경로 입력은 운영에서 꺼진다. Cognito 로그인 흐름만 DN-3 이후 남았다.
-- **아직 서버에 올릴 수 없다.** Cognito 로그인 흐름·작업 큐(B3)·AI 계량(B4)·저장소·비밀(B5)·관측성(B6)이 남았다. §8 참조.
+- **B3 완료(2026-10-18)**: 공식 문서 확인·사용량 수집·AI 분해가 Postgres `jobs` 큐의 작업이고, 버튼은 작업을 등록만 한다. 작업자(`npm run worker`)·일 1회 스케줄 등록(`npm run jobs:schedule`)이 있다. 파싱(`ingest.parse`)은 파일 저장소 추상화(B5)와 함께 옮긴다.
+- **아직 서버에 올릴 수 없다.** Cognito 로그인 흐름·AI 계량(B4)·저장소·비밀(B5)·관측성(B6)이 남았다. §8 참조.
 
 ## 1. 목표 구조 (v1)
 ```
@@ -81,10 +82,15 @@
 
 ## 5. 비동기 작업 (ADR-006)
 - `jobs(id, type, tenant_id, payload, status, attempts, run_at, locked_by, locked_until, last_error)`. 작업자는 `FOR UPDATE SKIP LOCKED`로 집어 가고 하트비트로 잠금을 연장한다.
-- 종류: `docs.check`·`analytics.collect`·`ingest.parse`·`ai.decompose`·`retention.purge`. 3회 지수 백오프, 실패는 `failed` + 알림.
-- 같은 작업 키(`type + tenant + 날짜`)는 중복 등록하지 않는다. 작업은 멱등(수집기·감시기는 upsert 기반).
-- 화면의 "지금 확인/수집"은 작업을 등록하고 진행 상황을 보여 준다.
-- 큐 구현은 인터페이스 뒤에 두어 규모가 커지면 SQS로 교체할 수 있다.
+- **구현(B3)**: `src/lib/jobs/` — `queue.ts`(등록·집기·하트비트·완료·실패), `worker.ts`(집어서 실행, 하트비트, 재시도), `handlers.ts`·`registry.ts`(종류별 핸들러), `view.ts`(화면용 읽기). 진입점은 `scripts/worker.mts`(상시 또는 `--once`)와 `scripts/jobs-schedule.mts`.
+- 종류: 구현 `docs.check`·`analytics.collect`·`ai.decompose`. 계획 `ingest.parse`(B5, 파일 저장소와 함께)·`retention.purge`(B6).
+- 집기: 한 문장 `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING`. 잠금 120초, 작업자가 30초마다 연장. 잠금이 만료된 `running`은 다른 작업자가 이어 받고(시도 횟수 +1), 재시도가 소진된 만료는 `failed`로 닫는다.
+- 재시도: 예외는 3회까지(대기 30초·2분·8분). 핸들러가 `ok:false`를 돌려주거나 `NonRetryableError`(키 거부·크레딧 없음·입력 오류)를 던지면 재시도 없이 `failed`. 오류 문구는 키 모양을 지우고 500자로 줄여 저장한다.
+- 중복 방지: 같은 `job_key`의 진행 중(`queued`·`running`) 작업은 하나(부분 유일 인덱스). 버튼 연타·스케줄과 수동 실행의 겹침을 막는다. 일 1회 스케줄은 "오늘(KST) 스케줄이 등록한 같은 종류·테넌트 작업이 이미 있으면 건너뜀".
+- 컨텍스트: 집기·완료는 전역 시스템 컨텍스트, 핸들러는 작업의 테넌트로 한정한 시스템 컨텍스트(전역 작업은 테넌트 없음). `jobs`는 RLS 분류 B — 테넌트는 자기 작업만 보고 전역 작업은 운영자·전역 시스템만 본다.
+- 멱등성: `analytics.collect`·`docs.check`는 upsert·해시 기반이고, `ai.decompose`는 후보 저장과 상태 전환을 한 트랜잭션으로 묶고 이미 분해된 파일은 건너뛴다.
+- 화면의 "지금 확인/수집/AI 분해"는 작업을 등록하고, 자산·사용량 화면의 "최근 작업"이 진행 상황(대기·진행·완료·실패, 요약·오류)을 3초마다 새로 읽어 보여 준다. 작업자가 꺼져 있어 1분 넘게 대기하면 안내가 뜬다.
+- 큐 구현은 이 모듈 뒤에 있어 규모가 커지면 SQS로 교체할 수 있다(핸들러·화면은 그대로).
 
 ## 6. AI 호출 (ADR-003·010)
 - 제공자 인터페이스: `answer(question, context)`, `decompose(pages)`, `embed(texts)`. 어댑터는 Bedrock(v1 고객 경로)과 Anthropic 직접(내부·평가 전용).
@@ -110,7 +116,7 @@
 | B0 ✅ | `npm run verify`(lint·타입·단위·DB 통합·빌드·운영 의존성 audit), ADR·문서 정리 | 아니오 | G8 일부 |
 | **B1 ✅** | **테넌트 컨텍스트**: DB 역할 분리, `withTenant`, 전 호출부 이전, 린트 규칙, 모든 테이블 `tenant_id`·정책 마이그레이션, 자동 교차 테넌트 테스트 | 아니오 | **G3** |
 | **B2 ✅** | **인증 계층**: `requireSession`, 인증 공급자 어댑터(로컬 개발용 + Cognito), 모든 action·page 게이트와 검사 테스트, 로컬 경로 입력 기능 개발 전용화 | 어댑터 검증만 예 | G1·G2 |
-| B3 | **작업 큐**: `jobs` 테이블·작업자 진입점, 기존 수집·감시·파싱·분해를 작업으로 이전 | 아니오 | G4 일부 |
+| **B3 ✅** | **작업 큐**: `jobs` 테이블·작업자 진입점, 기존 수집·감시·파싱·분해를 작업으로 이전 | 아니오 | G4 일부 |
 | B4 | **AI 제공자 인터페이스 + 계량**: `ai_usage_daily`, 테넌트 상한, 전역 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 | 어댑터 검증만 예(DN-4) | G9 |
 | B5 | **저장소·비밀·마스킹 사전 추상화**: 로컬 디스크/S3, 파일/Secrets Manager, 마스킹 사전 DB화 | 어댑터 검증만 예 | G4·G5 |
 | B6 | **관측성·보존**: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제 | 알람만 예 | G6 |

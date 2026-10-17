@@ -1,22 +1,15 @@
-// RV-42: 공식 문서 변경 확인 + 일별 지표 스냅샷. 하루 한 번 작업 스케줄러가 부르는 진입점이다.
+// RV-42: 공식 문서 변경 확인 + 일별 지표 스냅샷. 작업(docs.check)을 등록하고 이 프로세스가 바로 처리한다 (ADR-006).
+// 로컬 작업 스케줄러가 하루 한 번 부르는 진입점이다. 운영에서는 jobs-schedule + 작업자가 같은 일을 한다.
 // 실행: npm run docs:check            (연속 실패로 건너뛰는 문서는 건너뜀)
 //       npm run docs:check -- --force (건너뛰는 문서도 다시 시도)
-import { checkOfficialDocs, citedInSections } from "../src/lib/docs/check";
-import { takeDailySnapshot } from "../src/lib/insights/snapshot";
+import { enqueue } from "../src/lib/jobs/queue";
+import { drain, makeWorkerId } from "../src/lib/jobs/worker";
 import { closeDb, ctxSystem, runAs } from "../src/lib/tenancy";
 
 const force = process.argv.includes("--force");
-// 전 테넌트 대상 배치: 테넌트 없는 시스템 컨텍스트 (공식 문서·재확인·지표 스냅샷)
-await runAs(ctxSystem(null, "docs-check"), async () => {
-const report = await checkOfficialDocs({ force });
-console.log(`확인 ${report.checked}건 · 변경 없음 ${report.unchanged} · 기준선 ${report.baselines.length} · 변경 ${report.changed.length} · 실패 ${report.failed.length} · 건너뜀 ${report.skipped.length}`);
-for (const c of report.changed) console.log(`  변경: ${c.code} (+${c.addedLines}/-${c.removedLines}) → 재확인 대기 FAQ ${c.affectedContents}건`);
-if (report.discovery) console.log(`신규 공식 문서 후보 +${report.discovery.added} (구역별 ${JSON.stringify(report.discovery.sections)}${report.discovery.error ? `, 오류: ${report.discovery.error}` : ""})`);
-for (const f of report.failed) console.error(`  실패: ${f.code} — ${f.error} (연속 ${f.failCount}회${f.failCount >= 3 ? ", 다음부터 건너뜀 — 운영자 확인 필요" : ""})`);
-if (report.skipped.length) console.error(`  건너뜀(연속 실패 3회): ${report.skipped.join(", ")}`);
-
-const ok = report.discovery && !report.discovery.error ? report.discovery : null;
-const snap = await takeDailySnapshot({ officialDenominator: ok?.total, officialCited: ok ? await citedInSections(ok.ids) : undefined });
-console.log(`일별 스냅샷 저장: ${snap.day} (지표 ${Object.keys(snap.metrics).length}개)`);
-});
+const q = await runAs(ctxSystem(null, "docs-check"), () => enqueue({ type: "docs.check", payload: { force }, key: "docs.check", actor: "cli" }));
+if (q.deduped) console.log("이미 확인 작업이 대기·진행 중입니다. 그 작업이 끝나면 결과가 /assets에 보입니다.");
+const done = await drain(makeWorkerId(), ["docs.check"]);
+for (const d of done) console.log(`${d.status === "succeeded" ? "완료" : d.status === "retry" ? "재시도 예약" : "실패"}: ${d.summary}`);
 await closeDb();
+process.exitCode = done.some((d) => d.status !== "succeeded") ? 1 : 0;
