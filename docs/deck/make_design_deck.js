@@ -357,14 +357,14 @@ point(s, "갱신 영업의 근거(권장안 C ROI 뷰)는 이 층이 아니라 �
 src(s, "벤치마크: Cortex 「Company Brain · 巡回エージェント」 · 대응: docs/PRD.md F4 권장안 C, docs/ARCHITECTURE.md 멀티테넌트 원칙");
 
 /* ═══════ 12 기술 구조 ═══════ */
-s = slide("11 — 기술 구조", "AWS 안에서 1인이 운영할 수 있는 최소 구성", "고객사 AWS 계정은 클래스메소드(AWS Japan 파트너 계약)를 통해 발급되므로, 리전은 계약 시 명시하고 보안 질의서에는 그 리전으로 답합니다.");
+s = slide("11 — 기술 구조", "AWS 안에서 1인이 운영할 수 있는 최소 구성", "배포 리전은 계약 시 지정하며 계정 발급 경로(AWS Japan)와는 별개입니다. 보안 질의서에는 앱 리전과 Claude 서비스 측 위치(저장: 미국)를 나누어 답합니다.");
 {
   const Y = 1.95;
   const BH = 0.92;
   box(s, MX, Y, 2.4, BH, "브라우저", "고객사 임직원 · 관리자\nCM 운영자", LINE, { fill: CARD2, fs: 11.5, bfs: 9 });
   hline(s, MX + 2.4, MX + 3.0, Y + BH / 2, CYAN, false, true);
   box(s, MX + 3.0, Y, 3.4, BH, "Amplify Hosting · Next.js 16", "Server Actions · Route Handlers\nCognito 토큰 → app.tenant_id", CYAN, { fs: 11.5, bfs: 9 });
-  const svc = [["Cognito", "로그인 · 역할 클레임\nv2 SAML/OIDC", BLUE], ["RDS Postgres\n+ pgvector", "테넌트 데이터 · 벡터\nRLS 정책", GOLD], ["S3", "업로드 원본\n분해 결과", DIM], ["Bedrock", "Claude 답변 · 분해\n임베딩 (앱과 같은 리전)", GREEN], ["SES", "알림 메일 4종", DIM], ["SQS + Lambda", "PDF 분해 · 임베딩\nCSV 파싱 · 수집 배치", ORANGE]];
+  const svc = [["Cognito", "로그인 · 역할 클레임\nv2 SAML/OIDC", BLUE], ["RDS Postgres\n+ pgvector", "테넌트 데이터 · 벡터\nRLS 정책", GOLD], ["S3", "업로드 원본\n분해 결과", DIM], ["Bedrock", "Claude 답변 · 분해 · 임베딩\n(추론 범위는 리전별 확인)", GREEN], ["SES", "알림 메일 4종", DIM], ["SQS + Lambda", "PDF 분해 · 임베딩\nCSV 파싱 · 수집 배치", ORANGE]];
   const n = svc.length, G = 0.2, CW = (W - 2 * MX - G * (n - 1)) / n, Y2 = Y + 1.55, HX = MX + 4.7;
   svc.forEach((v, i) => {
     const x = MX + i * (CW + G), tx = x + CW / 2;

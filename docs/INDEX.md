@@ -15,20 +15,33 @@
 | 문서 | 설명 |
 |------|------|
 | [ROADMAP.md](ROADMAP.md) | v0 PoC → v1 MVP → v2 확장 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 멀티테넌트 구조, 파일·알림·백그라운드 작업 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 목표 구조(웹·작업자 컨테이너, RLS 격리, 작업 큐), 신뢰 경계, v0→v1 기반 공사 B0~B8 |
 | [DB.md](DB.md) | 스키마 개요, RLS, 마이그레이션 규칙 |
 | [AUTH.md](AUTH.md) | 역할 3종, Cognito, SSO 확장 |
 | [AI_SYSTEMS.md](AI_SYSTEMS.md) | 문의창구 RAG, 자산화 파이프라인, 출처 규칙 |
 | [API.md](API.md) | 외부 연동: Anthropic 문서 수집, Compliance API, Bedrock |
 | [BILLING.md](BILLING.md) | 구독 모델, 청구서 기반 과금 |
 | [DESIGN.md](DESIGN.md) | 브랜드, 컴포넌트, 대시보드 시각화 |
-| [DEPLOY.md](DEPLOY.md) | AWS 배포 (리전은 계약 시 지정) |
-| [TEST.md](TEST.md) | 테스트 전략 |
+| [DEPLOY.md](DEPLOY.md) | 환경·릴리스 흐름·DB 변경 규칙·롤백·백업 (리전은 계약 시 지정) |
+| [SECURITY_REGION.md](SECURITY_REGION.md) | 보안 질의서 리전·데이터 위치 답변 기준(5층), 금지 표현, 구현 갭 |
+| [TEST.md](TEST.md) | 테스트 전략과 릴리스 게이트(격리 테스트 포함) |
+| [adr/README.md](adr/README.md) | 아키텍처 결정 기록 12건(ADR-001~012) |
+| [RUNBOOK.md](RUNBOOK.md) | 운영 절차 10종 뼈대(장애·롤백·복구·키 유출·격리 의심·비용 폭주·수집 실패·온보딩·오프보딩) |
+| [SECURITY.md](SECURITY.md) | 보안 설명서 초안(구현됨/계획 구분). 법무·보안 검토 전, 외부 비공개 |
 
 ## 점검·제안
 | 문서 | 설명 |
 |------|------|
 | [DESIGN_REVIEW_2026-10-17.md](DESIGN_REVIEW_2026-10-17.md) | 설계 공백 점검: 보강 후보 12건, 빌려 쓸 형식, 인접 솔루션, 위험. **제안이며 결정 아님** |
+| [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) | 유료 배포·운영 사전 점검: 구현 난점 17·운영 위험 13·사업/법무 위험 8, 배포 게이트 12, 결정 Q87~Q98 기록. 열린 항목 DN-1~4 |
+
+## 고객 데모
+| 문서 | 설명 |
+|------|------|
+| [DEMO.md](DEMO.md) | 고객 데모 자료의 결정(DM-80~86)·갱신 절차·비어 있는 것 |
+| [demo/SCRIPT.md](demo/SCRIPT.md) | 15분 시연 스크립트와 예상 질문 |
+| [demo/status.json](demo/status.json) | 구현 상태 단일 원천(시연 가능·구축 중·로드맵). 덱이 이 값으로 만들어진다 |
+| [demo/Claude_도입네비게이터_소개_2026.10.17.pptx](demo/Claude_도입네비게이터_소개_2026.10.17.pptx) | 고객 소개 덱 10장 (PDF 동봉). 빌드: `demo/make_customer_deck.js` |
 
 ## 기획 덱
 | 문서 | 설명 |

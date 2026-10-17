@@ -1,0 +1,24 @@
+{
+  "asOf": "2026-10-17",
+  "legend": {
+    "demo": "시연 가능 — 지금 화면으로 보여 줄 수 있음",
+    "building": "구축 중 — 설계 확정, 개발 중",
+    "roadmap": "로드맵 — 방향만 정함"
+  },
+  "items": [
+    { "id": "pipeline", "name": "자료 → 검수 → 승인 (지식 자산화)", "state": "demo", "note": "운영자 콘솔. 자료 등록·검수·승인·마스킹 게이트. AI 자동 분해는 호출 검증 전" },
+    { "id": "faq-desk", "name": "출처가 붙은 문의창구 (FAQ 기반 답변)", "state": "demo", "note": "출처·등급·기준일/확인일·플랜 안내 표시" },
+    { "id": "ai-answer", "name": "AI가 문장으로 풀어 쓰는 답변", "state": "building", "note": "인용 검증 장치까지 구현, 실제 모델 호출 검증 전" },
+    { "id": "doc-watch", "name": "공식 문서 변경 감시·재확인", "state": "demo", "note": "공식 문서 25건 기준선 수집 완료. 변경 시 인용 FAQ를 재확인 대기로" },
+    { "id": "insights", "name": "지식 자산 현황 (커버리지·등급·미해결)", "state": "demo", "note": "승인된 FAQ가 쌓일수록 값이 채워짐" },
+    { "id": "usage", "name": "사용량·시트 대시보드", "state": "demo", "note": "가상 데이터로 시연. 실제 조직 키 연동은 첫 고객사 온보딩 때 검증", "synthetic": true },
+    { "id": "usage-live", "name": "Analytics API 실연동", "state": "building", "note": "수집기·키 등록 구현 완료, 실키 검증 전" },
+    { "id": "customer-ui", "name": "고객 관리자·임직원 화면 (로그인)", "state": "roadmap", "note": "현재는 운영자 콘솔로 시연" },
+    { "id": "education", "name": "사내 활용 교육 콘텐츠", "state": "roadmap" },
+    { "id": "team-assets", "name": "팀원 지식 자산화 (공유·승격)", "state": "roadmap" },
+    { "id": "automation", "name": "반복 업무 도구화·비용 처방", "state": "roadmap" },
+    { "id": "csv", "name": "콘솔 CSV 업로드 폴백", "state": "roadmap" },
+    { "id": "limits", "name": "지출 한도 대비 소진율", "state": "roadmap" },
+    { "id": "approval-pack", "name": "승인 패키지 (보안 Q&A 킷)", "state": "roadmap" }
+  ]
+}

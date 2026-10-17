@@ -16,6 +16,9 @@ npm run docs:check                # 공식 문서 변경 확인 + 일별 지표 
 npm run insights:snapshot         # 일별 지표 스냅샷만 저장 (같은 날 docs:check가 남긴 공식 커버리지 값은 보존)
 npm run analytics:collect         # 키가 등록된 테넌트의 Analytics 수집 (호출 사이 2초, 테넌트당 1분쯤). -- --force 재시도, -- --tenant <id> 한 곳만
 npm run seed:usage-demo           # 시연용 가상 데이터를 전용 테넌트에 넣음(모의 응답을 실제 파이프라인에 통과). -- --clean으로 삭제
+npm run seed:docs-demo            # "공식 문서 변경 → 재확인" 시연 샘플(FAQ 2건, 전부 "(시연용 샘플)"). -- --clean으로 삭제
+npm run demo:capture              # 데모 화면 캡처(개발 서버 필요). 가상 데이터를 넣고 docs/demo/img에 찍은 뒤 지움. -- --keep이면 안 지움
+node docs/demo/make_customer_deck.js   # 고객 소개 덱 빌드 (status.json 기준). 절차는 docs/DEMO.md
 ```
 
 ### Analytics 매일 자동 수집 (등록은 사용자 몫, 키 등록 후)

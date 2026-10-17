@@ -152,7 +152,7 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 |---|---|---|---|
 | R1-1 | 실행 환경 | 로컬 Docker `pgvector/pgvector:pg16` + Next.js dev | AWS 자격증명 없음, 1인 PoC |
 | R1-2 | AI 호출 경로 | Anthropic API 직접. 키는 사용자가 `.env.local`에 직접 입력 | AWS CLI·자격증명 없음. Bedrock은 v1 |
-| R1-3 | 입력 형식 | PDF·PPTX·DOCX·MD·TXT 전부. 파싱은 `scripts/ingest/`의 Python(pymupdf·python-pptx·python-docx)을 Node가 호출 | 검증된 파서 재사용, v1에 Lambda로 이전 |
+| R1-3 | 입력 형식 | PDF·PPTX·DOCX·MD·TXT 전부. 파싱은 `scripts/ingest/`의 Python(pymupdf·python-pptx·python-docx)을 Node가 호출 | 검증된 파서 재사용, v1에 작업자 컨테이너(네트워크 차단)로 이전 |
 | R1-4 | 분해 단위 | 페이지(슬라이드) 단위 Q&A 1~3개 + 파일·페이지 출처. 이미 Q&A인 자산(76문항·FAQ 덱)은 "직접 들여오기" 경로 | 출처 추적 단위가 페이지 |
 | R1-5 | 자동 마스킹 | 고객사명 26·담당자명("○○님")·이메일·전화. 금액·시트 수는 시효 태그 후보로만 | 숫자는 검수자 판단 |
 | R1-6 | 검수 화면 | 로그인 없는 로컬 단일 사용자(세션 역할 cm_operator 고정). 큐 + 승인/반려/수정 + 시효·마스킹 확인 체크. DB 트리거는 v0부터 | P2 |
@@ -210,8 +210,9 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 - 금액과 구간은 본사와 협의 후 확정한다.
 
 ## 5. 비기능 요구
-- 테넌트 격리: 단일 DB, 모든 테이블에 `tenant_id`, Postgres RLS. 공용 콘텐츠는 `tenant_id IS NULL`.
-- 데이터 위치: AWS. 고객사 계정은 클래스메소드(AWS Japan 파트너 계약)를 통해 발급되므로 리전은 계약 시 명시하고, 보안 질의서에는 그 리전으로 답한다. 문서·코드에 특정 리전명("서울 리전" 등)을 전제로 적지 않는다 (2026-10-16 정정).
+- 테넌트 격리: 단일 DB, 모든 테이블에 `tenant_id`, Postgres RLS. 공용 콘텐츠는 `tenant_id IS NULL`. **앱 DB 역할은 RLS 비우회, `withTenant` 단일 진입점, 자동 교차 테넌트 테스트가 릴리스 게이트**(ADR-005). 지금 코드는 이 요건을 충족하지 못한다(§PRODUCTION_READINESS T3·T4).
+- 운영: 가용성·복구 수치(RPO 15분·RTO 4시간)와 응답 시간(P1 1시간 등)은 **파일럿에서 "목표"로만** 쓰고 실측 뒤 계약에 반영한다(P5). 지원은 영업일 09–18시(KST).
+- 데이터 위치: AWS. 리전은 계약 시 명시한다(계정 발급 경로인 클래스메소드 경유 AWS Japan 파트너 계약과는 별개). 보안 질의서에는 ① 앱 리전(DB·S3) ② Bedrock 추론 범위 ③ Claude Enterprise 서비스 측 위치(저장: 미국, Anthropic 개인정보 센터 2026-06-15 기준)를 나누어 답한다. 문서·코드에 특정 리전명("서울 리전" 등)을 전제로 적지 않는다 (2026-10-16 정정, 2026-10-17 재정정: 리전을 AWS Japan 계약에서 도출한 서술 제거).
 - 앱 자체 감사 로그: 로그인, CSV 업로드, 자산 승격, 설정 변경.
 - 보존: CSV·대화 로그는 테넌트별 보존 기간 설정(기본 13개월), 만료 자동 삭제.
 - 로그인: v1 이메일 초대(Cognito), v2 SAML/OIDC SSO.
@@ -227,14 +228,15 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 | 층 | 선택 | 이유 |
 |---|---|---|
 | 프런트·서버 | Next.js 16 App Router, TypeScript, Tailwind | 1인 개발, 한 저장소 |
-| DB | PostgreSQL + pgvector (Aurora Serverless v2 또는 RDS) | 테넌트 RLS와 벡터 검색을 한 DB에서 |
-| ORM | Prisma | |
-| 인증 | Amazon Cognito | 이메일 초대 → SAML/OIDC 확장이 같은 서비스 안 |
-| AI | Claude via Amazon Bedrock (앱과 같은 리전), 폴백 Anthropic API | 데이터 위치 질의에 리전 단위로 답할 수 있음, Members 청구 연계 |
-| 파일 | S3 | |
+| DB | PostgreSQL + pgvector (RDS) | 테넌트 RLS와 벡터 검색을 한 DB에서. PITR 14일 |
+| ORM | Prisma | `withTenant` 단일 진입점으로만 사용(ADR-005) |
+| 인증 | Amazon Cognito | 이메일 초대 + 관리자 MFA → SAML/OIDC 확장이 같은 서비스 안 (ADR-004) |
+| AI | Claude via Amazon Bedrock 지역 엔드포인트(고객 경로 기본). **고객 경로 폴백 없음.** Anthropic API 직접 호출은 내부 v0·평가 전용 | 데이터 위치 질의에 5층으로 나누어 답함([SECURITY_REGION.md](SECURITY_REGION.md)), Members 청구 연계. 제공자 인터페이스 뒤에 둠(ADR-003, 2026-10-17 폴백 결정 변경) |
+| 파일 | S3 (presigned URL) | |
 | 메일 | SES | |
-| 호스팅 | AWS Amplify Hosting (SSR) | 초기 운영 부담 최소. 성장 시 ECS |
-| IaC | CDK (v1 말) | |
+| 작업 | Postgres `jobs` 테이블 + 작업자 + EventBridge Scheduler | SQS 없이 1인 운영(ADR-006) |
+| 호스팅 | ECS Fargate: 웹 + 작업자 컨테이너 2종 | Python 파서·긴 작업·로컬 파일 의존 때문에 Amplify Hosting(SSR) 폐기(ADR-002, 2026-10-17) |
+| IaC | CDK | staging부터(B7) |
 
 ## 8. 성공 지표
 - 고객사 담당자가 당사에 보내는 문의 건수 월 50% 감소 (파일럿 고객 기준)
@@ -255,6 +257,12 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 | 5 | 고객 데이터 처리 계약(DPA) 문안 | 법무 | ③ 대화 로그 opt-in 포함 |
 | 6 | 사업 주체·수익 배분 | 본사 | 신규 비즈니스 승인 |
 | 7 | 파일럿 고객 1곳 | 영업 | 리가켐바이오 자산이 가장 풍부 (7건) |
+| DN-1 | 법무 검토 경로(클래스메소드코리아 법무 / 본사 / 외부 변호사) | 신부헌 | 약관·DPA·처리방침·하위처리자 목록·국외 이전 고지 확정의 선행. §9-4·5와 함께 |
+| DN-2 | 부 담당자 지명 | 신부헌 | 운영 체계(ADR-012), P1 알림 수신자 |
+| DN-3 | 스테이징용 AWS 계정·리전 지정 시점 | 신부헌 | 계약 시 리전 지정 원칙과 스테이징 필요 사이 조율 |
+| DN-4 | Bedrock 호출 가능한 AWS 계정·모델 접근 권한 | 신부헌 | AI 제공자 어댑터 검증(ADR-003) |
+
+> 유료 배포·운영 사전 점검(구현 난점 T1~T17, 운영 위험 O1~O13, 사업·법무 위험 B1~B8, 배포 게이트 G1~G12)과 아키텍처 결정 Q87~Q98은 [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md)와 [adr/](adr/README.md)에 있다 (2026-10-17).
 
 ## Related Docs
 - [ROADMAP.md](ROADMAP.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DB.md](DB.md) · [AUTH.md](AUTH.md) · [AI_SYSTEMS.md](AI_SYSTEMS.md) · [BILLING.md](BILLING.md) · [CONTENT_INVENTORY.md](CONTENT_INVENTORY.md)

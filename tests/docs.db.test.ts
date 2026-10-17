@@ -2,6 +2,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/lib/db";
 import { checkOfficialDocs, KEEP_BODIES, MAX_FAILS } from "../src/lib/docs/check";
+import { ask } from "../src/lib/ask/ask";
 import { clearReconfirms, listReconfirmGroups, pendingByContent, startRevision } from "../src/lib/docs/reconfirm";
 import { approveCandidate } from "../src/lib/review/approval";
 import type { FetchLike } from "../src/lib/docs/fetch";
@@ -95,6 +96,29 @@ describe.skipIf(!enabled)("공식 문서 변경 감시: 실제 DB", () => {
     expect((await pendingByContent([contentId])).size).toBe(0);
     // 이미 해소한 행을 다시 해소해도 아무 일도 없다
     expect(await clearReconfirms([rc.id])).toEqual({ cleared: 0, verified: 0 });
+  });
+
+  it("문의 답변: 재확인 대기 중이면 B와 안내 문구, 해소하면 캐시를 쓰지 않고 A와 확인일로 바뀐다 (RV-41·60)", async () => {
+    // 앞 테스트에서 해소했으므로 먼저 같은 문서를 한 번 더 바꿔 대기 상태를 만든다
+    body = "# 한도\n입력 $4.5\n출력 $15\n";
+    await run();
+    const q = "테스트 한도는 얼마인가요?";
+    const pending = await ask(q);
+    expect(pending.stage).toBe("faq_direct");
+    expect(pending.tier).toBe("B");
+    expect(pending.citations[0].reconfirmPending).toBe(true);
+    expect(pending.notice).toContain("재확인 중");
+    const again = await ask(q); // 상태가 그대로면 캐시를 쓴다
+    expect(again.stage).toBe("cached");
+    expect(again.tier).toBe("B");
+    const rc = await prisma.contentReconfirm.findFirstOrThrow({ where: { contentId, status: "pending" } });
+    await clearReconfirms([rc.id], "시연: 영향 없음");
+    const cleared = await ask(q); // 상태가 바뀌었으니 캐시를 쓰지 않는다
+    expect(cleared.stage).toBe("faq_direct");
+    expect(cleared.tier).toBe("A");
+    expect(cleared.notice).toContain("공식 문서 확인");
+    expect(cleared.notice).not.toContain("재확인 중");
+    await prisma.inquiry.deleteMany({ where: { question: q } });
   });
 
   it("변경이 두 번 이어지면 둘 다 해소해야 마지막 확인일이 올라간다", async () => {

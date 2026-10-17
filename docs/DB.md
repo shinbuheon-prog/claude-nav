@@ -1,43 +1,70 @@
 # DB — claude-nav
 
 ## Purpose
-PostgreSQL 하나에 테넌트 데이터·콘텐츠·벡터를 둔다. RLS로 격리하고 Prisma로 마이그레이션한다.
+PostgreSQL 하나에 테넌트 데이터·콘텐츠·벡터를 둔다. RLS로 격리하고 Prisma로 마이그레이션한다. 격리 방식은 [ADR-005](adr/005-테넌트-컨텍스트-강제-withTenant와-RLS.md), 배포·변경 규칙은 [DEPLOY.md](DEPLOY.md).
 
-## Current State
-- 스키마 초안. Prisma 파일 미작성.
+## Current State (2026-10-17, 실측)
+- Prisma 스키마 26개 모델, 마이그레이션 5개(`init_v0` · `f1_inquiries_official` · `candidate_meta` · `a_bundle` · `f3_analytics`). 로컬 Docker `claude-nav-db`(포트 15432).
+- **RLS는 6개 테이블(`contents`·`assets`·`inquiries`·`usage_uploads`·`audit_events`·`users`)에만** 있고 `prisma/sql/rls.sql`을 수동 적용한다. 연결 문자열이 `app.role=cm_operator`로 고정이라 격리는 사실상 꺼져 있다. → B1에서 해결(아래 "목표").
+- `published` 전환은 DB 트리거 `guard_publish()`가 사람 역할만 허용(P2). 이 트리거는 마이그레이션 밖(`rls.sql`)에 있다.
 
-## Schema Overview
-| 테이블 | 핵심 열 | 메모 |
+## Schema Overview (현재)
+| 영역 | 테이블 | 메모 |
 |---|---|---|
-| tenants | id, name, plan_tier, seat_count, retention_months, log_optin, status | 고객사 |
-| users | id, tenant_id, cognito_sub, email, role(cm_operator/tenant_admin/member), dept | CM 운영자는 tenant_id NULL |
-| contents | id, tenant_id(NULL=공용), type(faq/guide/prompt/usecase/skill), title, body_md, source_asset_id, source_content_id, status(draft/review/published/retired), valid_from, superseded_by, tags[] | F2·F4·F5 공통 |
-| content_embeddings | content_id, chunk_idx, embedding vector(1024), chunk_text | pgvector |
-| assets | id, s3_key, filename, kind(pdf/pptx/docx/csv), uploaded_by, tenant_id, page_count | 원본 파일 |
-| asset_pages | asset_id, page_no, text, title | 분해 결과 |
-| qa_candidates | id, asset_id, page_no, question, answer, status(pending/accepted/rejected), reviewer_id | F6 검수 큐 |
-| official_docs | id, url, title, summary_md, last_fetched, content_hash | Anthropic 공식 문서 요약 |
-| official_doc_embeddings | doc_id, chunk_idx, embedding, chunk_text | |
-| inquiries | id, tenant_id, user_id, question, answer_md, citations jsonb, status(answered/needs_review/escalated), escalated_to | F1·F5 |
-| usage_uploads | id, tenant_id, asset_id, schema_version, period_start, period_end | F3 |
-| usage_rows | upload_id, user_email, dept, model, input_tokens, output_tokens, date, raw_json | |
-| promotions | id, content_id, from_scope(personal/dept/tenant), to_scope, approved_by, at | 권장안 B |
-| audit_events | id, tenant_id, actor_id, action, target_type, target_id, diff jsonb, ip, at | |
-| subscriptions | tenant_id, tier, started_at, renew_at, invoice_ref | BILLING |
+| 테넌트·사용자 | `tenants`(plan_tier, claude_plan, retention_months, status), `users`, `subscriptions` | 사용자는 v0에서 미사용 |
+| 콘텐츠 | `contents`(type, status, valid_from, verified_at, article_type, audience, applies_to, official_refs, superseded_by), `content_embeddings`(미사용) | 공용 = `tenant_id IS NULL` |
+| 자산화 | `assets`, `asset_pages`, `qa_candidates`(meta·메타 제안값) | Bronze → Silver |
+| 공식 문서 | `official_docs`(watch, fail_count, effective_on), `official_doc_snapshots`, `official_doc_changes`, `content_reconfirm`, `official_doc_candidates`, `official_doc_embeddings`(미사용) | 감시·재확인 |
+| 문의 | `inquiries`(citations, stage, verdict, resolution, cost_usd) | 질문 원문에 개인정보가 들어올 수 있음 |
+| 지표 | `insight_snapshots` | 일별 분자·분모 |
+| 사용량(F3) | `analytics_keys`(last4·status, 비밀 본문 없음), `analytics_raw`, `analytics_daily_summary`, `analytics_user_spend`(이메일·이름 → 보존 후 소거), `analytics_adoption`, `analytics_group_names`, `usage_uploads`, `usage_rows`, `promotions` | `usage_rows`는 `tenant_id` 열이 없다(업로드 조인) |
+| 감사 | `audit_events` | 승인·키 등록·수집·재확인 해소 등 |
 
-## RLS 규칙
-- 모든 tenant 소유 테이블에 `USING (tenant_id = current_setting('app.tenant_id')::uuid OR tenant_id IS NULL)`.
-- 쓰기 정책은 `tenant_id = current_setting(...)`만. 공용 행 쓰기는 `app.role = 'cm_operator'` 세션에서만.
-- Prisma 연결 시 트랜잭션 시작마다 `SET LOCAL app.tenant_id`, `app.role`.
+## 목표 (v1)
+### 새로 만들 테이블
+| 테이블 | 역할 | 결정 |
+|---|---|---|
+| `jobs` | 비동기 작업 큐(`type`·`tenant_id`·`payload`·`status`·`attempts`·`run_at`·`locked_by`·`locked_until`·`last_error`, 작업 키 유일) | ADR-006 |
+| `ai_usage_daily` | 테넌트·일·모델별 호출·토큰·비용·출처(`source`) | ADR-010 |
+| `tenant_entitlements` | 플랜 구간별 기능·한도(월 AI 상한, 사용자 수 등) | ADR-010 |
+| `model_prices` | 모델 ID별 단가와 유효 기간(코드 상수 대체) | ADR-010 |
+| `mask_entities` | 마스킹 사전(운영자 관리, 변경 이력) | T15 |
+| `data_exports` | 내보내기·삭제 요청과 승인·증빙 | ADR-011 |
+
+### RLS 분류 (모든 테이블이 아래 넷 중 하나에 속해야 한다)
+| 분류 | 정책 | 해당 테이블 |
+|---|---|---|
+| **A. 테넌트 소유(+공용 행)** | 읽기: `tenant_id = app_tenant_id() OR tenant_id IS NULL`. 쓰기: 자기 테넌트만, 공용 행은 운영자만 | `contents`, `assets`, `qa_candidates`(+`tenant_id` 추가), `content_reconfirm`(+`tenant_id`), `insight_snapshots`(+`tenant_id`) |
+| **B. 테넌트 전용** | `tenant_id = app_tenant_id()`. 운영자는 서버가 검증한 역할로 전체 | `inquiries`, `users`, `subscriptions`, `promotions`, `audit_events`, `usage_uploads`, `usage_rows`(+`tenant_id`), `analytics_*`, `jobs`, `ai_usage_daily`, `tenant_entitlements`, `data_exports` |
+| **C. 전역 참조(읽기 전체, 쓰기 운영자)** | 읽기 모두, 쓰기 운영자 | `official_docs`·`official_doc_*`(스냅샷·변경·후보·임베딩), `model_prices`, `mask_entities` |
+| **D. 테넌트 메타** | 자기 행만 읽기, 쓰기 운영자 | `tenants`, `analytics_keys` |
+
+규칙: 새 테이블은 분류를 명시하고 `tenant_id`와 정책을 **같은 마이그레이션**에 넣는다. 자동 교차 테넌트 테스트가 정보 스키마에서 테이블 목록을 읽어, 분류에 없는 테이블이나 정책이 없는 테이블이 생기면 실패한다.
+
+### 세션 규약
+- 앱은 `withTenant(ctx, fn)`으로만 DB에 접근한다: 트랜잭션 시작 → `SET LOCAL app.tenant_id`, `app.role` → `fn`. 직접 `prisma.*` 호출은 린트로 금지.
+- 앱 DB 역할은 `NOSUPERUSER NOBYPASSRLS`, 테이블 소유자가 아님(`FORCE ROW LEVEL SECURITY`). 마이그레이션은 별도 역할.
+- 커넥션 풀을 쓸 때 세션 단위 설정에 기대지 않는다(트랜잭션 단위 `SET LOCAL`만).
 
 ## Migration Rules
-- Prisma migrate. 마이그레이션 이름은 `YYYYMMDD_설명`.
-- 열 삭제는 두 단계(deprecate → 다음 릴리스에 drop).
-- RLS 정책은 Prisma가 못 다루므로 `prisma/sql/rls.sql`에 두고 마이그레이션 후 적용.
+- Prisma migrate. 이름은 `YYYYMMDDHHMMSS_설명`.
+- **expand → 배포 → contract**: 열 삭제·이름 변경은 두 릴리스에 나눈다.
+- 확장(`vector`·`pg_trgm`)은 프로비저닝 때 만들고 마이그레이션에서 만들지 않는다.
+- 정책·트리거(`guard_publish` 포함)는 마이그레이션 파일에 포함한다.
+- 배포 앞 단계에서 별도로 실행하고, 실패하면 배포를 멈춘다. 롤백은 하지 않는다(전진만).
+
+## Retention (ADR-011)
+| 데이터 | 보존 | 구현 |
+|---|---|---|
+| 사용자별 비용의 이메일·이름 | 13개월 | **구현됨**(`purgeExpiredPersonalData`) |
+| 문의 질문·답 | 13개월(테넌트 설정) | 미구현(B6) |
+| 감사 로그 | 3년 | 미구현(B6) |
+| 업로드 원본 | 계약 종료 후 30일 | 미구현(B6) |
+| 백업 | 35일 | RDS 설정 |
 
 ## Query Patterns
-- 벡터 검색: `ORDER BY embedding <=> $1 LIMIT 8`, 공용 + 자기 테넌트 콘텐츠만.
-- FAQ 우선: inquiries 생성 전에 contents(type=faq) 전문검색 → 임계값 넘으면 RAG 생략.
+- 현재 후보 검색: `word_similarity`(제목) + 토큰 `ILIKE` 가중합. 규모가 커지면 trigram GIN 색인을 점검한다.
+- 벡터 검색(`ORDER BY embedding <=> $1`)은 **골든 세트로 어휘 검색 재현율을 측정한 뒤** 도입 여부를 정한다. 모델을 바꾸면 전체 재임베딩이므로 `embedding_model`을 기록한다.
 
 ## Related Docs
-- [ARCHITECTURE.md](ARCHITECTURE.md) · [AI_SYSTEMS.md](AI_SYSTEMS.md)
+- [ARCHITECTURE.md](ARCHITECTURE.md) · [AI_SYSTEMS.md](AI_SYSTEMS.md) · [DEPLOY.md](DEPLOY.md) · [adr/README.md](adr/README.md)

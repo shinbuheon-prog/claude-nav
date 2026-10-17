@@ -1,37 +1,52 @@
 # API — claude-nav
 
 ## Purpose
-앱이 호출하는 외부 서비스와, 앱이 노출하는 내부 엔드포인트를 정리한다.
+앱이 호출하는 외부 서비스와, 앱이 노출하는 진입점(Server Action·Route Handler)을 정리한다.
 
-## Current State
-- 설계 초안. 연동 가능 범위 확인 전(PRD §9-1).
+## Current State (2026-10-17, 실측)
+- 진입점은 **Server Action 22개**(`src/app/actions.ts`)뿐이고 Route Handler는 없다. 전부 무인증(→ AUTH.md, B2).
+- 외부 연동: Anthropic API(직접), Anthropic 공식 문서 HTTP 수집, Claude Enterprise Analytics API(모의 서버로만 검증, 실키 미검증). Bedrock·Cognito·SES·S3는 미구현.
 
 ## 외부 연동
-| 대상 | 용도 | 버전 | 인증 | 메모 |
+| 대상 | 용도 | 구현 | 인증 | 메모 |
 |---|---|---|---|---|
-| Amazon Bedrock | 답변 생성·분해·임베딩 | v0 | IAM 역할 | 앱과 같은 리전. Claude 모델 제공 리전인지 확인 |
-| Anthropic 공식 문서(HTTP) | 일 1회 수집·요약 | v0 | 없음 | robots 준수, 허용 도메인만 |
-| Anthropic API | Bedrock 장애 시 폴백 | v1 | API 키(Secrets Manager) | 역외 전송이라 테넌트 설정으로 끄기 가능 |
-| Claude Enterprise Analytics API | 사용자별 활동·DAU/WAU/MAU·좌석·프로젝트/Skill/커넥터·토큰·비용 | v1 | 고객사 Primary owner가 발급한 Analytics API 키(`read:analytics`)를 테넌트별 Secrets Manager에 등록. `x-api-key` + `anthropic-version` 헤더 | `https://api.anthropic.com/v1/organizations/analytics/`. 2026-01-01 이후, 활동 1일 지연, 비용 월 마감+7일까지 수정, 조직당 60 rpm. 페이지네이션 커서는 쿼리 고정. 금액은 센트 단위 소수 문자열. 공식: platform.claude.com/docs/en/manage-claude/analytics-api (2026-10-16 확인) |
-| Claude Compliance API | 감사 로그·개별 행동·대화 내용 | v2 | 별도 키 종류, 테넌트 opt-in | F4 ③ 전용. 사용량 집계는 Analytics API가 맡는다 |
-| Amazon SES | 알림 메일 | v1 | IAM | |
-| Amazon Cognito | 인증 | v1 | | AUTH.md |
+| Anthropic API (직접) | 답변 생성·분해 | **구현(내부 v0·평가 전용으로 전환 예정)** | API 키(`ANTHROPIC_API_KEY`) | 고객 경로에서는 쓰지 않는다(ADR-003). 저장은 미국, 추론 기본 글로벌 → [SECURITY_REGION.md](SECURITY_REGION.md) |
+| Amazon Bedrock | 고객 경로 답변·분해·임베딩 | 미구현(B4) | IAM 역할 | 지역 엔드포인트 기본. 접근 권한 확보가 선행(DN-4) |
+| Anthropic 공식 문서(HTTP) | 일 1회 수집·변경 감시 | **구현**(`src/lib/docs/`) | 없음 | `support.claude.com`·`platform.claude.com` 등은 `URL + .md` 원문, `www.anthropic.com`은 HTML 본문 추출. 호스트당 1초 간격, 요청 헤더에 연락처, 3회 연속 실패 시 건너뜀. **허용 도메인 목록(`OFFICIAL_DOC_ALLOWLIST`)은 코드에서 아직 강제하지 않음 → B6 전에 강제**. `.md` 주소는 문서화된 계약이 아님(변경 시 조용히 깨질 수 있음) |
+| Claude Enterprise Analytics API | 활동·시트·비용·토큰·채택 | **구현(실키 미검증)**(`src/lib/analytics/`) | 고객 Primary owner가 발급한 `read:analytics` 키, `x-api-key` + `anthropic-version` | `https://api.anthropic.com/v1/organizations/analytics/`. 2026-01-01 이후, 활동 1일 지연, 비용 월 마감+7일까지 수정, 조직당 60 rpm(자체 30 rpm), 커서는 질의에 고정, 금액은 센트 소수 문자열. 키 없이 호출하면 401(경로 실재 확인, 2026-10-17). 응답은 "(Beta)" 표기 |
+| Claude Compliance API | 감사 로그·개별 행동·대화 | 미구현(v2) | 별도 키, 테넌트 opt-in | Analytics가 사용량을 맡는다 |
+| Amazon Cognito | 인증 | 미구현(B2) | | AUTH.md |
+| Amazon SES | 알림 메일 | 미구현(B6) | IAM | 일일 요약·P1 알림 |
+| Amazon S3 | 업로드·내보내기 | 미구현(B5) | IAM | presigned URL |
 
-## 내부 엔드포인트 (Route Handlers)
+## 진입점 (Server Action) — 모두 게이트 필요(B2)
+| 영역 | 액션 | 필요 역할(목표) | 비고 |
+|---|---|---|---|
+| 자산 | `ingestPathAction`·`importQa76Action`·`importOfficialAction` | **운영 빌드에서 제거** | 로컬 경로 읽기. 개발 전용(`ENABLE_LOCAL_PATH_INGEST`) |
+| 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | → 작업 등록(B3) |
+| 검수 | `approveAction`·`rejectAction`·`mergeAction`·`bulkApproveAction`·`assignPlanAction` | cm_operator | 승인은 사람만(P2) |
+| 문의 | `askAction`, `verdictAction`, `resolveAction` | member+, member+, cm_operator | |
+| 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 작업 등록으로(B3) |
+| 사용량 | `createTenantAction`, `registerKeyAction`, `revokeKeyAction`, `collectNowAction`, `setGroupNameAction` | cm_operator | `collectNowAction`은 작업 등록으로(B3) |
+
+목표 형태: `defineAction(roles, handler)`로 감싸 세션 검사·입력 검증·감사 기록·`withTenant`를 한 번에 거친다. 게이트가 없는 export는 테스트가 실패시킨다.
+
+## 장차 노출할 Route Handler (v1)
 | 경로 | 메서드 | 역할 | 설명 |
 |---|---|---|---|
-| /api/inquiries | POST | member+ | 질문 → 답변+출처 |
-| /api/inquiries/:id/escalate | POST | tenant_admin | CM 큐로 전달 |
-| /api/uploads/presign | POST | tenant_admin, cm | S3 업로드 URL |
-| /api/usage/parse | POST | tenant_admin | CSV 파싱 트리거 |
-| /api/contents | GET/POST | 역할별 | 콘텐츠 CRUD |
-| /api/contents/:id/promote | POST | tenant_admin | 승격 |
-| /api/admin/qa-candidates | GET/PATCH | cm | 검수 큐 |
-| /api/admin/tenants | GET/POST | cm | 테넌트 관리 |
+| `/healthz` | GET | 없음 | 프로세스·DB 연결 확인(비밀·테넌트 정보 없음) |
+| `/readyz` | GET | 없음 | 배포 준비 확인 |
+| `/api/uploads/presign` | POST | tenant_admin, cm | S3 업로드 URL |
+| `/api/exports/:id` | GET | tenant_admin | 내보내기 다운로드(서명 URL) |
 
 ## Rate Limits
-- 문의창구: 사용자당 분 10회, 테넌트당 일 2,000회(구간별 조정).
-- 외부 호출 실패는 지수 백오프 3회.
+- 문의창구: 사용자당 분 10회, 테넌트당 일 2,000회(구간별 조정, entitlements). 초과는 429.
+- Analytics 호출: 자체 분당 30회(공식 한도 60의 절반), 429는 `Retry-After`만큼 대기 후 최대 3회, 5xx는 2회 재시도.
+- 외부 호출 실패는 지수 백오프 후 작업 실패로 남긴다(B3).
+
+## 입력 검증·오류 규약
+- 모든 진입점은 서버에서 입력을 검증한다(길이·형식·허용 값). 클라이언트가 보낸 역할·테넌트 값은 신뢰하지 않는다.
+- 오류 메시지에 비밀·내부 경로·원문 데이터를 싣지 않는다. 내부 사유는 로그(요청 id)로만.
 
 ## Related Docs
-- [AI_SYSTEMS.md](AI_SYSTEMS.md) · [ARCHITECTURE.md](ARCHITECTURE.md)
+- [AI_SYSTEMS.md](AI_SYSTEMS.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [AUTH.md](AUTH.md) · [SECURITY.md](SECURITY.md)

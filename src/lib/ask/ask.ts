@@ -68,10 +68,14 @@ async function toCitations(cands: Candidate[], numbers: number[]): Promise<Citat
   return out;
 }
 
-/** 캐시된 답의 출처가 그사이 재확인 대기가 되었을 수 있으니 상태를 다시 읽는다 (RV-41·60). */
-async function refreshFlags(cit: Citation[]): Promise<Citation[]> {
+/**
+ * 캐시된 답의 출처가 그사이 재확인 대기가 되었거나 해소되었으면 캐시를 쓰지 않고 새로 답한다 (RV-41·60).
+ * 저장된 등급·안내 문구가 현재 상태와 어긋난 답을 24시간 동안 돌려주지 않기 위해서다.
+ */
+async function cacheIsStale(cit: Citation[]): Promise<boolean> {
+  if (!cit.length) return false;
   const pending = await pendingByContent(cit.map((c) => c.contentId));
-  return cit.map((c) => (pending.has(c.contentId) ? { ...c, reconfirmPending: true, fresh: "stale" as const, tier: c.tier === "A" ? ("B" as const) : c.tier } : c));
+  return cit.some((c) => pending.has(c.contentId) !== !!c.reconfirmPending);
 }
 
 /** 안내 문구·전체 등급을 붙여 결과 객체를 만든다. */
@@ -90,11 +94,11 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     where: { cacheKey: key, status: "answered", createdAt: { gte: since } },
     orderBy: { createdAt: "desc" },
   });
-  if (cached) {
+  if (cached && !(await cacheIsStale((cached.citations as Citation[] | null) ?? []))) {
     const saved = await prisma.inquiry.create({
       data: { question, cacheKey: key, answerMd: cached.answerMd, citations: cached.citations ?? undefined, stage: "cached", candidates: cached.candidates ?? undefined, status: "answered", tokensIn: 0, tokensOut: 0, costUsd: 0 },
     });
-    const cit = await refreshFlags((cached.citations as Citation[] | null) ?? []);
+    const cit = (cached.citations as Citation[] | null) ?? [];
     return finish({ inquiryId: saved.id, stage: "cached", answer: cached.answerMd ?? "", citations: cit, candidates: ((cached.candidates as AskResult["candidates"]) ?? []), tokensIn: 0, tokensOut: 0, usd: 0 }, cit, plan);
   }
 

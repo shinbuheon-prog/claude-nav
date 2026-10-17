@@ -1,49 +1,127 @@
 # ARCHITECTURE — claude-nav
 
 ## Purpose
-멀티테넌트 SaaS를 1인이 운영할 수 있는 최소 구성으로 설계한다. 모든 고객사 데이터는 지정한 AWS 리전 안에 머문다. 고객사 계정은 클래스메소드(AWS Japan 파트너 계약)를 통해 발급되므로 리전은 계약 시 명시하고, 특정 리전명을 전제로 적지 않는다.
+고객에게 유료로 배포하는 멀티테넌트 SaaS를 **소수 인원(1~2명)이 운영**할 수 있는 최소 구성으로 설계한다. 결정의 근거는 [adr/](adr/README.md), 위험과 배포 게이트는 [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md). 고객 데이터(DB·S3)는 **계약 시 지정한 AWS 리전**에 저장하며(특정 리전명을 코드·문서에 박지 않는다), 계정 발급 경로(클래스메소드 경유 AWS Japan 파트너 계약)와는 별개다. 위치 답변은 [SECURITY_REGION.md](SECURITY_REGION.md)의 5층 표를 따른다.
 
-## Current State
-- 설계 초안. 구현 전.
+## Current State (2026-10-17, 실측)
+- **v0 = 로컬 내부 콘솔.** Next.js 16 + 로컬 Docker Postgres(pgvector·pg_trgm). 인증 없음, 사용자는 상수 `OPERATOR`.
+- 파일(`data/uploads`), 비용 장부(`data/tmp/budget.json`), Analytics 키(`data/secrets`), 마스킹 사전(`data/mask`)이 로컬 디스크에 있다. 파싱은 Python 자식 프로세스.
+- 문서 확인·Analytics 수집은 요청 안에서 실행하거나 로컬 작업 스케줄러가 CLI를 호출한다.
+- AI는 Anthropic API 직접 호출. 검색은 어휘 검색(`pg_trgm`)뿐이고 임베딩은 쓰지 않는다.
+- 기능: 자산화(F6), 문의창구(F1), 공식 문서 감시, 지식 자산 현황, 사용량 대시보드(F3, 실키 미검증).
+- **이 구조는 서버에 올릴 수 없다.** 올리기 전 §8의 기반 공사를 마친다.
 
-## 구성도 (텍스트)
+## 1. 목표 구조 (v1)
 ```
-[브라우저] ─ HTTPS ─> [Amplify Hosting: Next.js 16 SSR]
-                          │  Server Actions / Route Handlers
-                          ├─> [Cognito]  로그인·역할 클레임
-                          ├─> [RDS Postgres + pgvector]  테넌트 데이터·벡터
-                          ├─> [S3]  업로드 원본(PDF·CSV), 분해 결과
-                          ├─> [Bedrock: Claude / 임베딩]  답변·분해·요약
-                          ├─> [SES]  알림 메일
-                          └─> [SQS + Lambda]  무거운 작업(PDF 분해·임베딩·CSV 파싱)
-외부: Anthropic 공식 문서 크롤·요약(일 1회), (v2) Compliance API
+ [브라우저] ──HTTPS──> [CloudFront + WAF] ──> [ALB] ──> ┌─ 웹 서비스 (Fargate) ──────┐
+                                                        │ Next.js standalone          │
+                                                        │ requireSession → withTenant │
+                                                        └──┬───────────┬──────────────┘
+                                          작업 등록(jobs)  │           │ presigned URL
+                                                           ▼           ▼
+ [EventBridge Scheduler] ──> ┌─ 작업자 (Fargate) ─────┐   [S3] 업로드 원본·내보내기
+        일 1회 트리거          │ jobs 폴링(SKIP LOCKED) │       (버저닝·수명주기, KMS)
+                             │ Node + Python 파서     │
+                             │ (네트워크 차단 태스크) │
+                             └──┬──────────┬─────────┘
+                                │          │
+        ┌───────────────────────┘          └────────────────────────┐
+        ▼                                                           ▼
+ [RDS Postgres (pgvector·pg_trgm)]                [외부 호출 — 제공자 인터페이스 뒤]
+  RLS 강제 · PITR 14일 · 월 스냅샷                  ├ AI: Bedrock 지역 엔드포인트 (v1 기본)
+  jobs · ai_usage_daily · audit_events …            ├ Anthropic 공식 문서 수집 (허용 도메인만)
+                                                    ├ Claude Enterprise Analytics API (테넌트 키)
+ [Cognito]  ← 웹이 토큰 검증                        └ (v2) Compliance API
+ [Secrets Manager] ← 비밀 전부                     [SES] 알림 메일 · [CloudWatch] 로그·알람
 ```
 
-## 멀티테넌트 원칙
-- 단일 DB, 모든 테이블에 `tenant_id`. Postgres RLS 정책으로 세션 변수 `app.tenant_id`와 일치하는 행만 허용.
-- 공용 콘텐츠(당사 검수 자산·FAQ·교육 카드)는 `tenant_id IS NULL`. 읽기는 전 테넌트, 쓰기는 CM 운영자만.
-- 고객사가 공용 콘텐츠를 복제하면 `source_content_id`를 남겨 공용 원본이 갱신될 때 "새 판 있음"을 표시한다.
+| 구성요소 | 역할 | 결정 |
+|---|---|---|
+| 웹 서비스 | 화면·Server Action. 상태 없음, 파일·장부·비밀을 로컬 디스크에 두지 않음 | ADR-002 |
+| 작업자 | 무거운 일(파싱·AI 분해·문서 확인·Analytics 수집·보존 삭제). 같은 코드베이스, 다른 진입점 | ADR-002·006 |
+| RDS Postgres | 모든 영속 데이터. 테넌트 격리는 RLS | ADR-001·005 |
+| Cognito | 로그인·초대·MFA. 토큰의 `tenant_id`·`role` 클레임을 서버가 검증 | ADR-004 |
+| S3 | 업로드 원본·내보내기 묶음. 업로드는 presigned URL, 파서는 작업자만 | ADR-002 |
+| Secrets Manager | DB 자격, AI 키, 테넌트별 Analytics 키 | ADR-008 |
+| 제공자 인터페이스 | AI·저장소·비밀·메일 호출을 한 겹으로 감싸 구현을 바꿀 수 있게 함 | ADR-003 |
+| CloudWatch·SES | 구조화 로그, 알람, 알림 메일 | ADR-007 |
 
-## 파일 처리
-- 업로드는 S3 presigned URL로 직접. 메타데이터만 DB.
-- PDF·PPTX·DOCX 분해는 Lambda(Python: pymupdf, python-pptx, python-docx). 결과는 페이지 단위 JSON으로 S3와 DB에 저장.
-- CSV는 스키마 버전 감지 후 파싱. 알 수 없는 열은 버리지 않고 `raw_json`에 보존.
+## 2. 신뢰 경계와 데이터 분류
+```
+ 신뢰 안 함 ─ 브라우저 입력, 업로드 파일, 외부 응답(공식 문서·Analytics), 모델 출력
+ ──────────────── 경계: 서버 세션 검증(requireSession), 입력 검증
+ 신뢰 ─────────── 웹 서비스(역할이 검증된 요청만 DB로)
+ ──────────────── 경계: withTenant(SET LOCAL) + RLS
+ 데이터 ───────── Postgres(테넌트 행), S3, 비밀
+```
+| 분류 | 예 | 취급 |
+|---|---|---|
+| 고객 개인정보 | 사용자 이메일·이름, 문의 질문 원문(자유 텍스트) | 최소 수집, 보존 13개월, 로그 기록 금지, 운영자 화면 마스킹 |
+| 고객 자산 | 업로드 문서, 테넌트 FAQ | 테넌트 격리, 계약 종료 후 30일 보존 |
+| 비밀 | DB 자격, AI 키, Analytics 키 | Secrets Manager, 회전, 화면·로그·DB 평문 금지 |
+| 공용 콘텐츠 | 당사 검수 FAQ(`tenant_id IS NULL`) | 전 테넌트 읽기, 쓰기는 운영자만 |
+| 운영 데이터 | 감사 로그, 작업·계량 기록 | 3년(감사), 테넌트 비식별 가능 |
 
-## 백그라운드 작업
-- SQS 큐 하나, 작업 종류별 메시지 타입. 실패는 DLQ. 재시도 3회.
-- 공식 문서 수집 배치: EventBridge 일 1회. 변경된 페이지만 재요약·재임베딩.
+## 3. 멀티테넌트 격리 (ADR-001·005)
+- 단일 DB, 모든 테넌트 소유 테이블에 `tenant_id` 필수. 공용 행은 `tenant_id IS NULL`(해당 테이블을 명시).
+- **앱 DB 역할**은 RLS를 우회할 수 없는 비소유자. 마이그레이션 역할은 분리한다. 연결 문자열에 `app.role`을 박지 않는다.
+- 모든 DB 접근은 `withTenant(ctx, fn)` 한 곳을 통과한다: 트랜잭션을 열고 `SET LOCAL app.tenant_id`, `app.role`을 건 뒤 `fn` 실행. `prisma.*` 직접 호출은 린트로 금지.
+- 운영자(cm_operator)도 서버가 검증한 역할로만 들어오고, 접근은 `audit_events`에 남긴다.
+- 정책은 마이그레이션 파일에 포함한다(수동 SQL 적용 제거). 자동 교차 테넌트 테스트가 DB에서 테이블 목록을 읽어 정책이 없는 테이블이 생기면 실패한다.
+- 고객이 공용 콘텐츠를 복제하면 `source_content_id`를 남겨 공용 원본이 갱신될 때 "새 판 있음"을 표시한다.
 
-## 알림
-- SES 이메일. 템플릿 4종: 신규 공용 콘텐츠, 사용량 급변, 미사용 시트, 미해결 질문 적체.
-- 테넌트별 수신 설정. 기본은 관리자만.
+## 4. 주요 흐름
+**지식이 만들어지는 길 (F6)**: 업로드(S3) → 작업 `ingest.parse`(작업자, 격리) → 페이지 텍스트 → `ai.decompose`(제공자 인터페이스) → 후보(Silver) → 사람이 마스킹·시효 확인 후 승인 → Gold. 승인은 사람만, DB 트리거가 시스템 역할의 게시를 막는다(P2).
+**답이 나가는 길 (F1)**: 질문 → 캐시(출처 상태가 바뀌면 무효화) → 어휘 검색 → 등급·충돌·플랜 규칙으로 직반환 판정 → (필요 시) 생성 → 인용 검증 → 로그. 근거가 없으면 답하지 않고 미해결 큐.
+**공식 문서 감시**: 작업 `docs.check`(일 1회) → 본문 해시 → 변경 이벤트 → 인용 FAQ를 재확인 대기 → 담당자가 해소·개정. 자동 해소 없음.
+**사용량 수집 (F3)**: 작업 `analytics.collect`(테넌트별, 일 1회) → 활동 7일·비용 40일 재수집 → 원본(개인정보 제거) + 정규화 행. 400(아직 없는 날짜)은 최신 가능일로 줄여 재시도, 401·403은 키 확인 필요로 중단.
+**보존·삭제**: 작업 `retention.purge`(주 1회) → 보존 기간 지난 개인정보 소거 → 감사 기록.
 
-## 감사 로그 (앱 자체)
-- 테이블 `audit_events`: actor, tenant, action, target, before/after 요약, IP, at. 90일 뒤 S3로 아카이브.
+## 5. 비동기 작업 (ADR-006)
+- `jobs(id, type, tenant_id, payload, status, attempts, run_at, locked_by, locked_until, last_error)`. 작업자는 `FOR UPDATE SKIP LOCKED`로 집어 가고 하트비트로 잠금을 연장한다.
+- 종류: `docs.check`·`analytics.collect`·`ingest.parse`·`ai.decompose`·`retention.purge`. 3회 지수 백오프, 실패는 `failed` + 알림.
+- 같은 작업 키(`type + tenant + 날짜`)는 중복 등록하지 않는다. 작업은 멱등(수집기·감시기는 upsert 기반).
+- 화면의 "지금 확인/수집"은 작업을 등록하고 진행 상황을 보여 준다.
+- 큐 구현은 인터페이스 뒤에 두어 규모가 커지면 SQS로 교체할 수 있다.
 
-## 보안·보존
-- 시크릿은 Secrets Manager. 앱 코드·문서에 값 금지.
-- 테넌트별 `retention_months`(기본 13). 만료 데이터는 주 1회 배치로 삭제하고 감사 로그에 남긴다.
-- 대화 로그(v2)는 opt-in 플래그가 켜진 테넌트만 수집.
+## 6. AI 호출 (ADR-003·010)
+- 제공자 인터페이스: `answer(question, context)`, `decompose(pages)`, `embed(texts)`. 어댑터는 Bedrock(v1 고객 경로)과 Anthropic 직접(내부·평가 전용).
+- 고객 경로에는 폴백이 없다. 장애·상한 도달 시 FAQ 직반환과 "확인 필요"로 동작.
+- 모든 호출을 `ai_usage_daily(테넌트·일·모델)`에 계량하고, 테넌트 월 상한·전체 일 상한을 DB에서 검사한다(전역 파일 장부 폐기). 단가는 설정 테이블.
+- 모델 ID·단가·상한은 설정으로, 코드에 박지 않는다. 모델 교체 시 골든 세트 회귀 평가.
+- 임베딩은 골든 세트로 어휘 검색 재현율을 측정한 뒤 도입 여부를 결정한다.
+
+## 7. 설정 계층
+| 층 | 예 | 위치 |
+|---|---|---|
+| 스택(배포 단위) | 리전, 모델 ID, AI 제공자, 도메인 | 환경 변수 / CDK 컨텍스트 |
+| 테넌트 | 플랜 구간, 한도(entitlements), 보존 기간, 폴백 허용, 알림 수신 | DB(`tenants`·`tenant_entitlements`) |
+| 요청 | 질문자 플랜 | 요청 컨텍스트 |
+
+코드가 플랜 이름·리전명으로 직접 분기하지 않는다.
+
+## 8. v0 → v1 기반 공사 (순서 고정)
+기능 개발보다 **먼저** 한다. 앞 단계가 뒤 단계의 전제다. 진행은 [ROADMAP.md](ROADMAP.md)와 `PROGRESS.md`.
+
+| 단계 | 내용 | AWS 필요 | 게이트 |
+|---|---|---|---|
+| B0 | `npm run verify`(lint·타입·단위·DB 통합·빌드·audit), ADR·문서 정리 | 아니오 | G8 일부 |
+| **B1** | **테넌트 컨텍스트**: DB 역할 분리, `withTenant`, 전 호출부 이전, 린트 규칙, 모든 테이블 `tenant_id`·정책 마이그레이션, 자동 교차 테넌트 테스트 | 아니오 | **G3** |
+| B2 | **인증 계층**: `requireSession`, 인증 공급자 어댑터(로컬 개발용 + Cognito), 모든 action·page 게이트와 검사 테스트, 로컬 경로 입력 기능 개발 전용화 | 어댑터 검증만 예 | G1·G2 |
+| B3 | **작업 큐**: `jobs` 테이블·작업자 진입점, 기존 수집·감시·파싱·분해를 작업으로 이전 | 아니오 | G4 일부 |
+| B4 | **AI 제공자 인터페이스 + 계량**: `ai_usage_daily`, 테넌트 상한, 전역 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 | 어댑터 검증만 예(DN-4) | G9 |
+| B5 | **저장소·비밀·마스킹 사전 추상화**: 로컬 디스크/S3, 파일/Secrets Manager, 마스킹 사전 DB화 | 어댑터 검증만 예 | G4·G5 |
+| B6 | **관측성·보존**: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제 | 알람만 예 | G6 |
+| B7 | **IaC·이미지·파이프라인**: 웹·작업자 Dockerfile, CDK 스택(staging), 배포 파이프라인(11/1 이후 Actions) | 예 | G7·G8 |
+| B8 | **운영 준비**: 런북 10종 검증, 복구 훈련, 법무 문서 검토, 부 담당 지정 | 예 | G7·G11·G12 |
+
+B0~B6은 AWS 없이 로컬에서 끝낼 수 있다. B7~B8과 어댑터 검증이 AWS 계정·리전(DN-3)을 요구한다.
+
+## 9. 확장 경로 (지금 만들지 않음)
+- **전용 스택**: 거주 요건이 강한 고객에게 같은 코드를 CDK로 별도 스택에 배포(ADR-001). 스택 단위 설정만 지키면 된다.
+- **SQS 전환**: 작업 인터페이스 교체(ADR-006).
+- **벡터 검색**: 골든 세트 측정 결과가 요구할 때(ADR-003).
+- **SSO·Compliance API**: v2.
 
 ## Related Docs
-- [DB.md](DB.md) · [AUTH.md](AUTH.md) · [AI_SYSTEMS.md](AI_SYSTEMS.md) · [DEPLOY.md](DEPLOY.md)
+- [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) · [adr/README.md](adr/README.md) · [DEPLOY.md](DEPLOY.md) · [DB.md](DB.md) · [AUTH.md](AUTH.md) · [AI_SYSTEMS.md](AI_SYSTEMS.md) · [SECURITY_REGION.md](SECURITY_REGION.md) · [RUNBOOK.md](RUNBOOK.md) · [SECURITY.md](SECURITY.md)

@@ -12,7 +12,9 @@
     "docs:check": "tsx scripts/docs-check.mts",
     "insights:snapshot": "tsx scripts/insights-snapshot.mts",
     "analytics:collect": "tsx scripts/analytics-collect.mts",
-    "seed:usage-demo": "tsx scripts/dev/seed-usage-demo.mts"
+    "seed:usage-demo": "tsx scripts/dev/seed-usage-demo.mts",
+    "seed:docs-demo": "tsx scripts/dev/seed-docs-demo.mts",
+    "demo:capture": "tsx scripts/demo/capture.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.135.0",
@@ -34,6 +36,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.2",
+    "playwright-core": "^1.64.1",
     "prisma": "^6.19.3",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
