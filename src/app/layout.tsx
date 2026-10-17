@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
+import { getSession } from "@/lib/auth";
+import { logoutAction } from "./login/actions";
 
 export const metadata: Metadata = {
   title: "Claude 도입 네비게이터 · v0 운영자 콘솔",
@@ -18,22 +20,34 @@ const NAV = [
   ["/usage", "사용량 (F3)"],
 ] as const;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+const ROLE_LABEL = { cm_operator: "CM 운영자", tenant_admin: "고객사 관리자", member: "임직원" } as const;
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // 세션이 없으면(로그인 화면) 사용자 표시를 생략한다. 공급자 설정 오류도 화면을 막지 않는다
+  const session = await getSession().catch(() => null);
   return (
     <html lang="ko">
       <body className="min-h-screen bg-background text-foreground antialiased">
         <header className="border-b">
           <div className="mx-auto flex max-w-6xl items-center gap-6 px-4 py-3">
             <span className="font-semibold">
-              Claude 도입 네비게이터 <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">v0 · cm_operator</span>
+              Claude 도입 네비게이터 <span className="ml-1 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">v0</span>
             </span>
-            <nav className="flex gap-4 text-sm">
-              {NAV.map(([href, label]) => (
-                <Link key={href} href={href} className="text-muted-foreground hover:text-foreground">
-                  {label}
-                </Link>
-              ))}
-            </nav>
+            {session?.role === "cm_operator" && (
+              <nav className="flex gap-4 text-sm">
+                {NAV.map(([href, label]) => (
+                  <Link key={href} href={href} className="text-muted-foreground hover:text-foreground">
+                    {label}
+                  </Link>
+                ))}
+              </nav>
+            )}
+            {session && (
+              <form action={logoutAction} className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
+                <span title={session.email}>{ROLE_LABEL[session.role]}{session.tenantId ? ` · ${session.tenantId.slice(0, 8)}` : ""}</span>
+                <button type="submit" className="rounded border px-2 py-1 hover:bg-muted">로그아웃</button>
+              </form>
+            )}
           </div>
         </header>
         <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>

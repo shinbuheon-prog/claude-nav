@@ -9,20 +9,28 @@ import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate,
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
 import { importOfficialIndex } from "@/lib/ask/official";
+import { LOCAL_INGEST_DENIED, localPathIngestEnabled } from "@/lib/ingest/local";
 import { checkOfficialDocs, ignoreCandidate } from "@/lib/docs/check";
 import { clearReconfirms, startRevision } from "@/lib/docs/reconfirm";
-import { db, defineAction } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { defineAction, ROLES } from "@/lib/auth/guard";
+import type { SessionRole } from "@/lib/auth/types";
 import { collectTenant } from "@/lib/analytics/collect";
 import { registerKey, revokeKey } from "@/lib/analytics/keys";
 
 export type ActionResult = { ok: true; message: string } | { ok: false; message: string };
+
+/** 권한이 모자랄 때 돌려줄 결과. 진입점마다 역할을 명시한다(ADR-004, docs/API.md 표). */
+const denyResult = (message: string): ActionResult => ({ ok: false, message });
+const act = <A extends unknown[]>(name: string, roles: readonly SessionRole[], fn: (...args: A) => Promise<ActionResult>) => defineAction(name, roles, fn, denyResult);
 
 function fail(e: unknown): ActionResult {
   return { ok: false, message: humanizeAiError(e) };
 }
 
 /** 로컬 절대 경로 등록 (v0는 같은 PC에서 돌므로 원본 경로를 바로 읽는다). */
-export const ingestPathAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const ingestPathAction = act("ingestPathAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  if (!localPathIngestEnabled()) return { ok: false, message: LOCAL_INGEST_DENIED };
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     if (!p) return { ok: false, message: "경로를 입력하세요." };
@@ -35,7 +43,7 @@ export const ingestPathAction = defineAction(async (_: ActionResult | null, form
 });
 
 /** 브라우저 업로드. */
-export const uploadAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const uploadAction = act("uploadAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const f = form.get("file");
     if (!(f instanceof File) || f.size === 0) return { ok: false, message: "파일을 선택하세요." };
@@ -50,7 +58,7 @@ export const uploadAction = defineAction(async (_: ActionResult | null, form: Fo
   }
 });
 
-export const decomposeAction = defineAction(async (assetId: string): Promise<ActionResult> => {
+export const decomposeAction = act("decomposeAction", ROLES.operator, async (assetId: string): Promise<ActionResult> => {
   try {
     const r = await decomposeAsset(assetId);
     revalidatePath("/assets");
@@ -61,7 +69,8 @@ export const decomposeAction = defineAction(async (assetId: string): Promise<Act
   }
 });
 
-export const importQa76Action = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const importQa76Action = act("importQa76Action", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  if (!localPathIngestEnabled()) return { ok: false, message: LOCAL_INGEST_DENIED };
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     const r = await importQa76(p);
@@ -73,7 +82,7 @@ export const importQa76Action = defineAction(async (_: ActionResult | null, form
   }
 });
 
-export const approveAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const approveAction = act("approveAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const id = String(form.get("id"));
     const c = await approveCandidate(id, {
@@ -95,7 +104,7 @@ export const approveAction = defineAction(async (_: ActionResult | null, form: F
   }
 });
 
-export const rejectAction = defineAction(async (id: string): Promise<ActionResult> => {
+export const rejectAction = act("rejectAction", ROLES.operator, async (id: string): Promise<ActionResult> => {
   try {
     await rejectCandidate(id);
     revalidatePath("/review");
@@ -105,7 +114,7 @@ export const rejectAction = defineAction(async (id: string): Promise<ActionResul
   }
 });
 
-export const mergeAction = defineAction(async (id: string, contentId: string): Promise<ActionResult> => {
+export const mergeAction = act("mergeAction", ROLES.operator, async (id: string, contentId: string): Promise<ActionResult> => {
   try {
     await mergeCandidate(id, contentId);
     revalidatePath("/review");
@@ -120,7 +129,7 @@ export const mergeAction = defineAction(async (id: string, contentId: string): P
 
 export type AskState = { result?: AskResult; error?: string } | null;
 
-export const askAction = defineAction(async (_: AskState, form: FormData): Promise<AskState> => {
+export const askAction = defineAction("askAction", ROLES.any, async (_: AskState, form: FormData): Promise<AskState> => {
   const q = String(form.get("question") ?? "").trim();
   if (q.length < 2) return { error: "질문을 입력하세요." };
   try {
@@ -131,9 +140,10 @@ export const askAction = defineAction(async (_: AskState, form: FormData): Promi
   } catch (e) {
     return { error: fail(e).message };
   }
-});
+}, (message) => ({ error: message }));
 
-export const importOfficialAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const importOfficialAction = act("importOfficialAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  if (!localPathIngestEnabled()) return { ok: false, message: LOCAL_INGEST_DENIED };
   try {
     const p = String(form.get("path") ?? "").trim().replace(/^"|"$/g, "");
     const r = await importOfficialIndex(p);
@@ -143,7 +153,7 @@ export const importOfficialAction = defineAction(async (_: ActionResult | null, 
   }
 });
 
-export const verdictAction = defineAction(async (inquiryId: string, verdict: "correct" | "incorrect" | "hold", note: string): Promise<ActionResult> => {
+export const verdictAction = act("verdictAction", ROLES.operator, async (inquiryId: string, verdict: "correct" | "incorrect" | "hold", note: string): Promise<ActionResult> => {
   try {
     await setVerdict(inquiryId, verdict, note);
     return { ok: true, message: `판정 저장: ${verdict}` };
@@ -152,7 +162,7 @@ export const verdictAction = defineAction(async (inquiryId: string, verdict: "co
   }
 });
 
-export const resolveAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const resolveAction = act("resolveAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const id = String(form.get("inquiryId"));
     const action = String(form.get("action"));
@@ -183,7 +193,7 @@ export const resolveAction = defineAction(async (_: ActionResult | null, form: F
   }
 });
 
-export const assignPlanAction = defineAction(async (assetId: string, plan: string): Promise<ActionResult> => {
+export const assignPlanAction = act("assignPlanAction", ROLES.operator, async (assetId: string, plan: string): Promise<ActionResult> => {
   try {
     const n = await assignPlanToUnspecified(assetId, plan);
     revalidatePath("/assets");
@@ -194,7 +204,7 @@ export const assignPlanAction = defineAction(async (assetId: string, plan: strin
   }
 });
 
-export const bulkApproveAction = defineAction(async (assetId: string): Promise<ActionResult> => {
+export const bulkApproveAction = act("bulkApproveAction", ROLES.operator, async (assetId: string): Promise<ActionResult> => {
   try {
     const r = await bulkApprove(assetId);
     revalidatePath("/review");
@@ -208,7 +218,7 @@ export const bulkApproveAction = defineAction(async (assetId: string): Promise<A
 // ───────── 공식 문서 변경 감시 (#1) ─────────
 
 /** RV-42 "지금 확인": 건너뛰던 문서도 다시 시도한다. 호스트당 1초 간격이라 25건이면 30초쯤 걸린다. */
-export const checkDocsAction = defineAction(async (): Promise<ActionResult> => {
+export const checkDocsAction = act("checkDocsAction", ROLES.operator, async (): Promise<ActionResult> => {
   try {
     const r = await checkOfficialDocs({ force: true });
     revalidatePath("/assets");
@@ -222,7 +232,7 @@ export const checkDocsAction = defineAction(async (): Promise<ActionResult> => {
   }
 });
 
-export const clearReconfirmAction = defineAction(async (reconfirmIds: string[], note: string): Promise<ActionResult> => {
+export const clearReconfirmAction = act("clearReconfirmAction", ROLES.operator, async (reconfirmIds: string[], note: string): Promise<ActionResult> => {
   try {
     if (!reconfirmIds.length) return { ok: false, message: "해소할 FAQ를 체크하세요." };
     const r = await clearReconfirms(reconfirmIds, note);
@@ -235,7 +245,7 @@ export const clearReconfirmAction = defineAction(async (reconfirmIds: string[], 
   }
 });
 
-export const startRevisionAction = defineAction(async (contentId: string): Promise<ActionResult> => {
+export const startRevisionAction = act("startRevisionAction", ROLES.operator, async (contentId: string): Promise<ActionResult> => {
   try {
     const r = await startRevision(contentId);
     revalidatePath("/review");
@@ -245,7 +255,7 @@ export const startRevisionAction = defineAction(async (contentId: string): Promi
   }
 });
 
-export const ignoreDocCandidateAction = defineAction(async (id: string): Promise<ActionResult> => {
+export const ignoreDocCandidateAction = act("ignoreDocCandidateAction", ROLES.operator, async (id: string): Promise<ActionResult> => {
   try {
     await ignoreCandidate(id);
     revalidatePath("/assets");
@@ -259,7 +269,7 @@ export const ignoreDocCandidateAction = defineAction(async (id: string): Promise
 
 const PLANS = ["team", "enterprise", "bedrock"];
 
-export const createTenantAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const createTenantAction = act("createTenantAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const name = String(form.get("name") ?? "").trim();
     const seats = Number(form.get("seats") ?? 0);
@@ -275,7 +285,7 @@ export const createTenantAction = defineAction(async (_: ActionResult | null, fo
 });
 
 /** 키는 검증을 통과해야 저장되며, 화면에는 다시 보여 주지 않는다 (F3-68). */
-export const registerKeyAction = defineAction(async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+export const registerKeyAction = act("registerKeyAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {
     const r = await registerKey(String(form.get("tenantId")), String(form.get("key") ?? ""));
     revalidatePath("/usage");
@@ -285,7 +295,7 @@ export const registerKeyAction = defineAction(async (_: ActionResult | null, for
   }
 });
 
-export const revokeKeyAction = defineAction(async (tenantId: string): Promise<ActionResult> => {
+export const revokeKeyAction = act("revokeKeyAction", ROLES.operator, async (tenantId: string): Promise<ActionResult> => {
   try {
     await revokeKey(tenantId);
     revalidatePath("/usage");
@@ -296,7 +306,7 @@ export const revokeKeyAction = defineAction(async (tenantId: string): Promise<Ac
 });
 
 /** 키가 등록된 테넌트의 "지금 수집". 연속 실패로 건너뛰던 곳도 다시 시도한다. 호출 사이 2초라 1분쯤 걸린다. */
-export const collectNowAction = defineAction(async (tenantId: string): Promise<ActionResult> => {
+export const collectNowAction = act("collectNowAction", ROLES.operator, async (tenantId: string): Promise<ActionResult> => {
   try {
     const r = await collectTenant(tenantId, { force: true });
     revalidatePath("/usage");
@@ -309,7 +319,7 @@ export const collectNowAction = defineAction(async (tenantId: string): Promise<A
   }
 });
 
-export const setGroupNameAction = defineAction(async (tenantId: string, rbacGroupId: string, displayName: string): Promise<ActionResult> => {
+export const setGroupNameAction = act("setGroupNameAction", ROLES.operator, async (tenantId: string, rbacGroupId: string, displayName: string): Promise<ActionResult> => {
   try {
     const name = displayName.trim();
     if (!name) {

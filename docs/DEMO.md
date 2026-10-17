@@ -26,7 +26,7 @@
 ## 갱신 절차
 
 1. 기능 상태가 바뀌면 `docs/demo/status.json`의 `state`를 고친다(`demo` · `building` · `roadmap`).
-2. 개발 서버를 켠 상태(`npm run dev`)에서 `npm run demo:capture` — 가상 데이터를 넣고 화면을 찍은 뒤 지운다. 화면이 바뀌었으면 이때 같이 갱신된다.
+2. 개발 서버를 켠 상태(`npm run dev`)에서 `npm run demo:capture`(개발용 로그인 쿠키를 스스로 만들어 쓴다) — 가상 데이터를 넣고 화면을 찍은 뒤 지운다. 화면이 바뀌었으면 이때 같이 갱신된다.
 3. `node docs/demo/make_customer_deck.js`로 덱을 다시 만든다. PDF가 필요하면 LibreOffice로 변환한다.
 4. 시연 스크립트의 "시연 가능" 항목이 실제 화면과 맞는지 훑는다.
 

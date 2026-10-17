@@ -1,4 +1,5 @@
-import { db, definePage } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { pendingByContent, writtenBeforeBaseline } from "@/lib/docs/reconfirm";
@@ -78,4 +79,4 @@ async function ContentsPageImpl({ searchParams }: { searchParams: Promise<{ q?: 
   );
 }
 
-export default definePage(ContentsPageImpl);
+export default definePage("/contents", ROLES.operator, ContentsPageImpl);

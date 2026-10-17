@@ -7,6 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { chromium, type Locator, type Page } from "playwright-core";
+import { signDevSession } from "../../src/lib/auth/dev";
+import { SESSION_COOKIE } from "../../src/lib/auth/types";
 
 const BASE = process.env.DEMO_BASE ?? "http://localhost:3000";
 const OUT = path.resolve(process.cwd(), "docs/demo/img");
@@ -21,6 +23,8 @@ run("scripts/dev/seed-docs-demo.mts");
 
 const browser = await chromium.launch({ executablePath: CHROME, headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "ko-KR" });
+// 운영자 화면은 로그인이 필요하다(B2). 개발용 서명 쿠키를 직접 만들어 넣는다 — 운영에서는 이 공급자가 꺼져 있어 쓸 수 없다.
+await ctx.addCookies([{ name: SESSION_COOKIE, value: signDevSession({ userId: "demo-capture", email: "capture@dev.local", role: "cm_operator", tenantId: null, expiresAt: Date.now() + 3600_000, provider: "dev" }), url: BASE, httpOnly: true, sameSite: "Lax" }]);
 const page = await ctx.newPage();
 
 /** 개발 서버 표시를 숨기고, 내부 결정 번호가 든 괄호 표기를 지운다. */
@@ -63,7 +67,7 @@ try {
     await page.goto(`${BASE}/ask`, { waitUntil: "networkidle" });
     await page.fill("textarea[name=question]", q);
     await page.selectOption("select[name=plan]", plan);
-    await page.click("button[type=submit]");
+    await page.click("main button[type=submit]"); // 헤더의 로그아웃 버튼과 구분
     await page.waitForSelector("text=사람 판정", { timeout: 20000 });
     await prepare(page);
     await clip(name, cardOf(page.getByText("사람 판정")).first(), undefined, true);

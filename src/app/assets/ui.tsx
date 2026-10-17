@@ -13,13 +13,15 @@ function Msg({ r }: { r: ActionResult | null }) {
   return <p className={`text-sm ${r.ok ? "text-green-700" : "text-destructive"}`}>{r.message}</p>;
 }
 
-export function IngestForms() {
+export function IngestForms({ localIngest }: { localIngest: boolean }) {
   const [r1, a1, p1] = useActionState(importQa76Action, null);
   const [r2, a2, p2] = useActionState(ingestPathAction, null);
   const [r3, a3, p3] = useActionState(uploadAction, null);
   const [r4, a4, p4] = useActionState(importOfficialAction, null);
   return (
     <div className="grid gap-4 md:grid-cols-3">
+      {localIngest ? (
+        <>
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">① 76문항 매핑 직접 들여오기 (R2-15) · 공식 근거 인덱스 (F1-33)</CardTitle></CardHeader>
         <CardContent className="space-y-3">
@@ -45,6 +47,15 @@ export function IngestForms() {
           </form>
         </CardContent>
       </Card>
+        </>
+      ) : (
+        <Card className="md:col-span-2">
+        <CardHeader className="pb-2"><CardTitle className="text-sm">로컬 경로 입력은 꺼져 있습니다</CardTitle></CardHeader>
+        <CardContent className="text-xs text-muted-foreground">
+          서버 파일을 경로로 읽는 들여오기(76문항 매핑·공식 근거 인덱스·로컬 경로 등록)는 개발 환경에서 <code>ENABLE_LOCAL_PATH_INGEST=1</code>일 때만 켜집니다. 운영에서는 항상 꺼져 있고 업로드만 쓸 수 있습니다.
+        </CardContent>
+      </Card>
+      )}
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">③ 파일 업로드</CardTitle></CardHeader>
         <CardContent>

@@ -1,4 +1,5 @@
-import { db, definePage } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 import { hasApiKey } from "@/lib/ai/client";
 import { AskPanel } from "./ui";
 // DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
@@ -23,4 +24,4 @@ async function AskPageImpl() {
   );
 }
 
-export default definePage(AskPageImpl);
+export default definePage("/ask", ROLES.operator, AskPageImpl);

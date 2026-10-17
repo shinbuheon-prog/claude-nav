@@ -29,8 +29,8 @@
 
 | ID | 난점 | 근거 [실측] | 영향 | 대응 방향 | 심각도 | 결정 |
 |---|---|---|---|---|---|---|
-| T1 | **인증이 없다** | `actions.ts`의 export 22개 전부 무인증, 미들웨어 없음 | 서버에 올리면 누구나 승인·삭제·수집 실행 | 모든 Server Action·페이지에 세션 검사 게이트. 로그인(Cognito 등)과 역할 클레임. 게이트 없이는 배포 불가 | 차단 | Q90 |
-| T2 | **임의 경로 읽기 기능이 있다** | `ingestPathAction`·`importQa76Action`·`importOfficialAction`이 입력받은 로컬 절대 경로를 그대로 읽음(`actions.ts`) | 서버에서는 서버 파일 임의 열람 | 운영 환경에서는 기능 제거(개발 전용 플래그). 업로드는 객체 저장소 업로드만 | 차단 | — |
+| T1 | **[해결 2026-10-18, B2 — Cognito 로그인 흐름은 B7 이후]** 인증이 없다 | `actions.ts`의 export 22개 전부 무인증, 미들웨어 없음 | 서버에 올리면 누구나 승인·삭제·수집 실행 | 모든 Server Action·페이지에 세션 검사 게이트. 로그인(Cognito 등)과 역할 클레임. 게이트 없이는 배포 불가 | 차단 | Q90 |
+| T2 | **[해결 2026-10-18, B2]** 임의 경로 읽기 기능이 있다 | `ingestPathAction`·`importQa76Action`·`importOfficialAction`이 입력받은 로컬 절대 경로를 그대로 읽음(`actions.ts`) | 서버에서는 서버 파일 임의 열람 | 운영 환경에서는 기능 제거(개발 전용 플래그). 업로드는 객체 저장소 업로드만 | 차단 | — |
 | T3 | **[해결 2026-10-18, B1]** 테넌트 격리가 꺼져 있다 | `.env.local`의 `DATABASE_URL`에 `options=-c app.role=cm_operator`. `rls.sql`은 `cm_operator`에게 모든 행을 허용 | 같은 코드가 운영에서 돌면 한 테넌트 요청이 다른 테넌트 데이터를 볼 수 있음 | 앱 DB 역할은 `NOBYPASSRLS` 비소유자. 요청마다 `SET LOCAL app.tenant_id/app.role`을 거는 단일 래퍼(`withTenant`)로만 DB 접근, 그 밖의 `prisma.*` 직접 호출은 린트로 금지. 운영자 경로는 서버가 검증한 역할로만 | 차단 | Q91 |
 | T4 | **[해결 2026-10-18, B1]** RLS 적용 범위가 좁다 | `rls.sql`의 대상은 6개 테이블. 신규 `official_doc*`·`content_reconfirm`·`insight_snapshots`·`analytics_*`·`usage_rows`·`qa_candidates`·`tenants`·`subscriptions`·`promotions`·`analytics_keys`는 정책 없음. `usage_rows`는 `tenant_id` 열 자체가 없음(업로드 조인) | 새 테이블이 늘 때마다 격리 구멍 | 테이블마다 `tenant_id` 필수화, 정책을 마이그레이션 SQL로 편입(수동 적용 제거), 모든 테넌트 테이블에 대한 자동 교차 테넌트 테스트(정보 스키마에서 테이블 목록을 읽어 누락을 실패로) | 차단 | Q91 |
 | T5 | **서버리스에 올릴 수 없는 구조** | Python 자식 프로세스(PDF·PPTX·DOCX 파싱, `parse.ts`), 로컬 파일, `data/tmp/budget.json` 전역 장부, `data/secrets` 키 파일 | 기존 설계(Amplify Hosting + Lambda)와 구현이 어긋남. Python·긴 작업·상태 파일이 SSR 함수에 안 맞음 | 웹과 작업자를 분리한 컨테이너 구성 검토. 파일은 S3, 장부는 DB, 비밀은 Secrets Manager | 높음 | Q88 |
@@ -84,8 +84,8 @@
 
 | 게이트 | 통과 조건 | 관련 |
 |---|---|---|
-| G1 인증 | 모든 페이지·Server Action이 세션 없이는 거부되고, 역할이 서버에서 검증됨. 자동 테스트로 검증 | T1 |
-| G2 임의 경로 제거 | 운영 빌드에서 로컬 경로 입력 기능이 없음 | T2 |
+| G1 인증 | 모든 페이지·Server Action이 세션 없이는 거부되고, 역할이 서버에서 검증됨. 자동 테스트로 검증 — **코드 측 충족(2026-10-18)**, 운영 공급자(Cognito) 로그인 흐름은 B7 이후 | T1 |
+| G2 임의 경로 제거 | 운영 빌드에서 로컬 경로 입력 기능이 없음 — **충족(2026-10-18)**: 운영에서 플래그와 무관하게 거부(테스트) | T2 |
 | G3 격리 | 앱 DB 역할이 RLS를 우회할 수 없고, 모든 테넌트 테이블에 정책이 있으며, 자동 교차 테넌트 테스트가 전부 통과 | T3·T4 |
 | G4 상태 없는 실행 | 파일·장부·비밀이 로컬 디스크에 의존하지 않음 | T5·O7 |
 | G5 비밀 | 모든 비밀이 비밀 관리 서비스에 있고 코드·로그·DB에 평문이 없음 | O7 |

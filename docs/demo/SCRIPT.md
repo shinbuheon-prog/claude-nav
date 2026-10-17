@@ -5,7 +5,7 @@
 ## 시작 전 (5분)
 
 ```bash
-npm run dev                       # 3000번 포트
+npm run dev                       # 3000번 포트. 처음 열면 /login — "CM 운영자"로 개발용 로그인(8시간 유지)
 npm run seed:usage-demo           # 가상 사용량 데이터(전용 시연 테넌트)
 npm run seed:docs-demo            # "공식 문서 변경 → 재확인" 샘플 시나리오 (FAQ 2건: 해소 1, 재확인 대기 1)
 ```

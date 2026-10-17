@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { db, definePage } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 import { similarContents } from "@/lib/review/approval";
 import { classifyCandidate, type Batch } from "@/lib/review/gates";
 import { applyMask, type MaskHint } from "@/lib/masking";
@@ -100,4 +101,4 @@ async function ReviewPageImpl({ searchParams }: { searchParams: Promise<{ asset?
   );
 }
 
-export default definePage(ReviewPageImpl);
+export default definePage("/review", ROLES.operator, ReviewPageImpl);

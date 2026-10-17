@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computeLive, accuracy, ratio, MIN_ACCURACY_SAMPLE } from "@/lib/insights/metrics";
 import { loadSnapshots } from "@/lib/insights/snapshot";
 import { TIER_LABEL } from "@/lib/trust";
-import { definePage } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 
 // DB를 읽는 운영자 콘솔: 요청마다 렌더링한다
 export const dynamic = "force-dynamic";
@@ -167,4 +167,4 @@ async function InsightsPageImpl() {
   );
 }
 
-export default definePage(InsightsPageImpl);
+export default definePage("/insights", ROLES.operator, InsightsPageImpl);

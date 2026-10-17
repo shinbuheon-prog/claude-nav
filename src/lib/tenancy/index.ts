@@ -124,23 +124,3 @@ export async function pingDb(): Promise<boolean> {
 export async function closeDb() {
   await rawPrisma.$disconnect();
 }
-
-// ───────── 요청 진입점 ─────────
-
-/**
- * 요청의 컨텍스트. **B2에서 세션 검증으로 교체한다.** 지금(v0)은 로컬 운영자 한 명이다.
- * 서버 배포 전에 이 함수가 세션 없이 운영자를 돌려주는 상태를 없애는 것이 게이트 G1이다.
- */
-export async function requestContext(): Promise<TenantCtx> {
-  return ctxOperator();
-}
-
-/** Server Action을 요청 컨텍스트 안에서 실행하도록 감싼다. 시그니처는 그대로 유지한다. */
-export function defineAction<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
-  return async (...args: A) => runAs(await requestContext(), () => fn(...args));
-}
-
-/** 서버 컴포넌트 페이지를 요청 컨텍스트 안에서 실행하도록 감싼다. */
-export function definePage<P, R>(fn: (props: P) => Promise<R>): (props: P) => Promise<R> {
-  return async (props: P) => runAs(await requestContext(), () => fn(props));
-}

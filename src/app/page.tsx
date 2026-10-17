@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { db, definePage } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 import { budgetStatus, hasApiKey, MODELS } from "@/lib/ai/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -73,4 +74,4 @@ async function HomeImpl() {
   );
 }
 
-export default definePage(HomeImpl);
+export default definePage("/", ROLES.operator, HomeImpl);

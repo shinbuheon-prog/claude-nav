@@ -46,7 +46,8 @@ Last updated: 2026-10-16
 - [x] 2026-10-16 grill-me·grilling 설치(mattpocock/skills, skills-lock.json 기록). grill-with-docs·domain-modeling은 보류 — F2 착수 전에 용어집·ADR 세션용으로 재논의 (PRD의 "승격"·"자산" 용어 충돌이 근거)
 
 ## 대기 중
-- [ ] **기반 공사 B0~B8**(`docs/ROADMAP.md`, `docs/ARCHITECTURE.md` §8): ~~B0·B1 완료(2026-10-18)~~ → B2 인증 → B3 작업 큐 → B4 AI 제공자·계량 → B5 저장소·비밀 추상화 → B6 관측성·보존 → B7 IaC·파이프라인 → B8 운영 준비
+- [x] 2026-10-18 B2 인증 계층: `src/lib/auth/`(dev·Cognito 어댑터, requireSession, defineAction·definePage), Server Action 24개·페이지 9개 게이트와 역할 표, 로그인·로그아웃·헤더 사용자 표시·403 화면, 로컬 경로 입력 개발 전용화, 테스트 28건(소스 스캔·변이 확인), 브라우저로 로그인→403→로그아웃 확인, 캡처 스크립트 로그인 적용. 부수: 빈 `AUTH_PROVIDER=`를 미설정으로 처리, vitest `@` 별칭
+- [ ] **기반 공사 B0~B8**(`docs/ROADMAP.md`, `docs/ARCHITECTURE.md` §8): ~~B0·B1·B2 완료(2026-10-18)~~ (B2: Cognito 로그인 흐름은 B7 이후) → B3 작업 큐 → B4 AI 제공자·계량 → B5 저장소·비밀 추상화 → B6 관측성·보존 → B7 IaC·파이프라인 → B8 운영 준비
 - [ ] 사람이 정할 것: DN-1 법무 검토 경로, DN-2 부 담당자, DN-3 스테이징 AWS 계정·리전, DN-4 Bedrock 접근 권한
 - [ ] 작업 스케줄러 등록(QUICK_REF의 명령, 사용자 몫) — 등록 전에는 `npm run docs:check`를 수동 실행
 - [ ] F3: 첫 실키 수집 때 검증할 것 — 400 오류 문구(최신 가능일 추출), `amount`·`list_amount` 의미, 사용자 응답에 활동 0 시트 보유자 포함 여부(미사용자 명단), 응답 필드 누락·형식 차이. 파일럿 고객사 Primary owner의 키 발급 필요

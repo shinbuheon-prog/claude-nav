@@ -1,4 +1,5 @@
-import { db, definePage } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 import { hasApiKey } from "@/lib/ai/client";
 import { isBulkEligible } from "@/lib/review/gates";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -6,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { IngestForms, AssetRowActions, CheckDocsButton, IgnoreCandidateButton } from "./ui";
 import { MAX_FAILS } from "@/lib/docs/check";
 import { kstStamp } from "@/lib/utils";
+import { localPathIngestEnabled } from "@/lib/ingest/local";
 // DB를 읽는 운영자 콘솔: 빌드 시점에 굳히지 않고 요청마다 렌더링한다 (cacheComponents를 끈 뒤 되돌림)
 export const dynamic = "force-dynamic";
 
@@ -46,7 +48,7 @@ async function AssetsPageImpl() {
         <h1 className="text-xl font-semibold">자산 (Bronze)</h1>
         <p className="text-sm text-muted-foreground">원본은 읽기 전용. 등록하면 사본을 data/uploads에 두고 페이지 단위로 파싱한다 (R1-3 · R2-18).</p>
       </div>
-      <IngestForms />
+      <IngestForms localIngest={localPathIngestEnabled()} />
       <Card>
         <CardHeader className="pb-2"><CardTitle className="text-sm">등록된 파일 {assets.length}건 {hasApiKey() ? "" : "· AI 분해는 API 키 입력 후 가능"}</CardTitle></CardHeader>
         <CardContent>
@@ -125,4 +127,4 @@ async function AssetsPageImpl() {
   );
 }
 
-export default definePage(AssetsPageImpl);
+export default definePage("/assets", ROLES.operator, AssetsPageImpl);

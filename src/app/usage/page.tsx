@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { db, definePage } from "@/lib/tenancy";
+import { db } from "@/lib/tenancy";
+import { definePage, ROLES } from "@/lib/auth/guard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { fmtUsd, shares } from "@/lib/analytics/calc";
@@ -195,4 +196,4 @@ async function UsagePageImpl({ searchParams }: { searchParams: Promise<{ tenant?
   );
 }
 
-export default definePage(UsagePageImpl);
+export default definePage("/usage", ROLES.operator, UsagePageImpl);

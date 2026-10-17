@@ -3,8 +3,8 @@
 ## Purpose
 앱이 호출하는 외부 서비스와, 앱이 노출하는 진입점(Server Action·Route Handler)을 정리한다.
 
-## Current State (2026-10-17, 실측)
-- 진입점은 **Server Action 22개**(`src/app/actions.ts`)뿐이고 Route Handler는 없다. 전부 무인증(→ AUTH.md, B2).
+## Current State (2026-10-18, B2)
+- 진입점은 **Server Action 22개**(`src/app/actions.ts`) + 로그인·로그아웃 2개(`src/app/login/actions.ts`)이고 Route Handler는 없다. 전부 게이트 래퍼로 만들었고 역할은 아래 표대로 서버에서 검사한다(→ AUTH.md).
 - 외부 연동: Anthropic API(직접), Anthropic 공식 문서 HTTP 수집, Claude Enterprise Analytics API(모의 서버로만 검증, 실키 미검증). Bedrock·Cognito·SES·S3는 미구현.
 
 ## 외부 연동
@@ -15,21 +15,24 @@
 | Anthropic 공식 문서(HTTP) | 일 1회 수집·변경 감시 | **구현**(`src/lib/docs/`) | 없음 | `support.claude.com`·`platform.claude.com` 등은 `URL + .md` 원문, `www.anthropic.com`은 HTML 본문 추출. 호스트당 1초 간격, 요청 헤더에 연락처, 3회 연속 실패 시 건너뜀. **허용 도메인 목록(`OFFICIAL_DOC_ALLOWLIST`)은 코드에서 아직 강제하지 않음 → B6 전에 강제**. `.md` 주소는 문서화된 계약이 아님(변경 시 조용히 깨질 수 있음) |
 | Claude Enterprise Analytics API | 활동·시트·비용·토큰·채택 | **구현(실키 미검증)**(`src/lib/analytics/`) | 고객 Primary owner가 발급한 `read:analytics` 키, `x-api-key` + `anthropic-version` | `https://api.anthropic.com/v1/organizations/analytics/`. 2026-01-01 이후, 활동 1일 지연, 비용 월 마감+7일까지 수정, 조직당 60 rpm(자체 30 rpm), 커서는 질의에 고정, 금액은 센트 소수 문자열. 키 없이 호출하면 401(경로 실재 확인, 2026-10-17). 응답은 "(Beta)" 표기 |
 | Claude Compliance API | 감사 로그·개별 행동·대화 | 미구현(v2) | 별도 키, 테넌트 opt-in | Analytics가 사용량을 맡는다 |
-| Amazon Cognito | 인증 | 미구현(B2) | | AUTH.md |
+| Amazon Cognito | 인증 | **ID 토큰 검증만 구현(B2)**, 로그인 흐름은 DN-3 이후 | | AUTH.md |
 | Amazon SES | 알림 메일 | 미구현(B6) | IAM | 일일 요약·P1 알림 |
 | Amazon S3 | 업로드·내보내기 | 미구현(B5) | IAM | presigned URL |
 
-## 진입점 (Server Action) — 모두 게이트 필요(B2)
-| 영역 | 액션 | 필요 역할(목표) | 비고 |
+## 진입점 (Server Action) — 모두 게이트 적용(B2)
+역할 표는 `tests/auth.test.ts`의 `EXPECTED_ACTIONS`와 같아야 하며, 다르면 테스트가 실패한다.
+
+| 영역 | 액션 | 필요 역할 | 비고 |
 |---|---|---|---|
-| 자산 | `ingestPathAction`·`importQa76Action`·`importOfficialAction` | **운영 빌드에서 제거** | 로컬 경로 읽기. 개발 전용(`ENABLE_LOCAL_PATH_INGEST`) |
+| 자산 | `ingestPathAction`·`importQa76Action`·`importOfficialAction` | cm_operator + **개발 전용 플래그** | 로컬 경로 읽기. 운영에서는 항상 거부, 개발에서는 `ENABLE_LOCAL_PATH_INGEST=1`일 때만 |
 | 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | → 작업 등록(B3) |
 | 검수 | `approveAction`·`rejectAction`·`mergeAction`·`bulkApproveAction`·`assignPlanAction` | cm_operator | 승인은 사람만(P2) |
-| 문의 | `askAction`, `verdictAction`, `resolveAction` | member+, member+, cm_operator | |
+| 문의 | `askAction`, `verdictAction`, `resolveAction` | any(member·tenant_admin·cm_operator), cm_operator, cm_operator | 임직원이 쓸 수 있는 유일한 진입점. 임직원 화면은 F2 이후 |
+| 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |
 | 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 작업 등록으로(B3) |
 | 사용량 | `createTenantAction`, `registerKeyAction`, `revokeKeyAction`, `collectNowAction`, `setGroupNameAction` | cm_operator | `collectNowAction`은 작업 등록으로(B3) |
 
-목표 형태: `defineAction(roles, handler)`로 감싸 세션 검사·입력 검증·감사 기록·`withTenant`를 한 번에 거친다. 게이트가 없는 export는 테스트가 실패시킨다.
+형태: `act(name, ROLES.x, handler)`(= `defineAction`)가 세션 검사 → 역할 검사 → `runAs(세션 컨텍스트)`를 한 번에 거친다. 입력 검증·감사 기록은 각 핸들러가 한다. 게이트가 없는 export는 테스트가 실패시킨다.
 
 ## 장차 노출할 Route Handler (v1)
 | 경로 | 메서드 | 역할 | 설명 |

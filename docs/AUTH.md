@@ -3,16 +3,17 @@
 ## Purpose
 세 역할을 한 앱에서 나눈다. v1은 이메일 초대 + MFA, v2는 고객사 SSO. 결정: [ADR-004](adr/004-Cognito-인증과-서버-측-세션-게이트.md).
 
-## Current State (2026-10-17, 실측)
-- **인증 없음.** `src/app/actions.ts`의 Server Action 22개와 모든 페이지가 무인증이고 미들웨어가 없다. 사용자는 상수 `OPERATOR`(`src/lib/operator.ts`).
-- 로컬 경로를 입력받아 파일을 읽는 기능(`ingestPathAction`·`importQa76Action`·`importOfficialAction`)이 있다. 서버에서는 임의 파일 읽기가 되므로 운영 빌드에서 제거한다.
-- → 서버 배포 전에 B2에서 해결(게이트 G1·G2).
+## Current State (2026-10-18, B2 구현)
+- **게이트 구현 완료(개발용 공급자 기준).** Server Action 22개와 페이지 8개는 전부 `defineAction`/`definePage`로만 만든다. 세션이 없으면 `/login`으로, 역할이 모자라면 거부 결과·403 화면. 통과한 요청만 그 세션의 DB 컨텍스트(`runAs`) 안에서 실행된다.
+- 공급자: `dev`(서명 쿠키, 개발 전용·운영 거부)는 동작·검증됨. `cognito`는 **ID 토큰 검증만** 구현(로컬 키쌍 테스트). 로그인 흐름(호스팅 UI·콜백·쿠키 교환·초대·MFA)은 Cognito 풀이 생기는 B7(DN-3) 이후 구현·검증한다.
+- 로컬 경로 입력(`ingestPathAction`·`importQa76Action`·`importOfficialAction`)은 운영에서 항상 꺼지고, 개발에서는 `ENABLE_LOCAL_PATH_INGEST=1`일 때만 켜진다(G2). 자산 화면은 꺼진 상태를 안내 카드로 보인다.
+- 지금 화면은 전부 운영자(`cm_operator`) 전용이다. 고객 관리자·임직원 화면은 F2 이후 추가하며, 임직원도 쓸 수 있는 진입점은 `askAction`뿐이다.
 
 ## 원칙
 1. **서버가 판단한다.** 역할·테넌트는 서버가 토큰을 검증해 얻는다. 클라이언트가 보낸 값(폼 필드, 쿼리)으로 정하지 않는다.
-2. **모든 진입점에 게이트.** 모든 Server Action과 페이지는 시작에서 `requireSession(roles)`를 호출한다. 게이트가 없는 진입점은 자동 테스트가 찾아 실패시킨다(`actions.ts`의 export를 열거해 검사).
+2. **모든 진입점에 게이트.** 모든 Server Action과 페이지는 `defineAction`·`definePage`(공개는 `definePublicAction`·`definePublicPage`)로만 만든다. 래퍼가 `requireSession(roles)`를 호출한다. 래퍼 없이 만든 진입점은 자동 테스트(`tests/auth.test.ts`)가 소스를 스캔해 찾아 실패시킨다. Route Handler(`route.ts`)는 아직 없고, 생기면 같은 규칙을 먼저 정해야 테스트가 통과한다.
 3. **운영 경로도 같은 문을 쓴다.** `cm_operator`도 로그인해야 하고 접근은 `audit_events`에 남는다.
-4. **개발 우회는 운영에 없다.** 로컬 인증 공급자는 개발 빌드에만 존재하며 운영 빌드에서 코드가 제거된다.
+4. **개발 우회는 운영에서 동작하지 않는다.** `dev` 공급자는 `NODE_ENV=production`이면 서명·검증·선택 모두 오류로 거부하고, 운영은 `AUTH_PROVIDER=cognito`가 아니면 시작하지 못한다(코드 자체는 번들에 있으나 도달 불가 — 테스트로 고정).
 5. 승인(게시)·테넌트 개설·삭제는 사람만(P2). 시스템 역할은 게시할 수 없다(DB 트리거).
 
 ## Auth Flow (v1)
@@ -21,10 +22,13 @@
 3. 관리자가 임직원을 초대한다(CSV 일괄 초대).
 4. 서버가 토큰의 `tenant_id`·`role` 클레임을 검증해 요청 컨텍스트에 고정하고, `withTenant`가 이를 DB 세션 변수로 건다(ADR-005).
 
-## 구현 구조
-- `AuthProvider` 인터페이스: `verify(request) → { userId, tenantId, role } | null`. 어댑터는 `dev`(로컬)와 `cognito`.
-- `requireSession(roles?)`: 세션이 없으면 로그인으로 보내고, 역할이 모자라면 거부. 결과 컨텍스트를 `withTenant`에 넘긴다.
-- Server Action은 `defineAction(roles, handler)` 같은 한 겹으로 감싸 게이트 누락을 구조적으로 막는다.
+## 구현 구조 (`src/lib/auth/`)
+- `types.ts`: `Session`, `ROLES`(operator·admin·any), `normalizeSession` — 모르는 역할 거부, 테넌트 역할은 UUID 테넌트 필수, 운영자의 테넌트 값은 무시.
+- `provider.ts`: `AuthProvider { name; verify(token) → Session | null }`. 어댑터 `dev.ts`(HMAC 서명 쿠키, 8시간, 비밀은 `SESSION_SECRET` 또는 `data/tmp` 개발용 파일)와 `cognito.ts`(jose JWKS로 RS256 ID 토큰 검증: 발급자·앱 클라이언트 대상·`token_use=id`·만료, 역할·테넌트는 `custom:role`·`custom:tenant_id`).
+- `index.ts`: `getProvider()`(`AUTH_PROVIDER`, 비우면 개발에서만 dev), `getSession()`(쿠키 `nav_session`), `requireSession(roles)` → `AuthRequiredError`·`ForbiddenError`, `sessionToCtx`.
+- `guard.tsx`: `defineAction(name, roles, fn, deny)`·`definePage(name, roles, fn)`와 공개용 짝. 이름·역할을 `ACTION_REGISTRY`·`PAGE_REGISTRY`에 등록해 테스트가 역할 표와 대조한다.
+- 로그인 화면(`/login`): 개발 공급자일 때만 동작하는 역할·테넌트 선택 폼. 로그인·로그아웃은 `audit_events`(`auth.login`·`auth.logout`)에 남는다. 쿠키는 httpOnly·SameSite=Lax(운영 쿠키는 Secure 추가 — Cognito 흐름 구현 때).
+- 설정: `.env.example`의 `AUTH_PROVIDER`·`SESSION_SECRET`·`ENABLE_LOCAL_PATH_INGEST`(Cognito 값은 DN-3 이후).
 
 ## Session·Token 관리
 - 앱 내 로그인 폼(Cognito 연동). 액세스 토큰 1시간, 리프레시 30일, 관리자는 리프레시 7일.
@@ -49,9 +53,11 @@
 ## v2 SSO
 - Cognito에 테넌트별 SAML/OIDC IdP(Okta, Entra ID, Google Workspace). 이메일 도메인으로 IdP를 고르고 JIT 프로비저닝으로 첫 로그인에 member를 만든다.
 
-## 테스트
-- 게이트 검사: 모든 action·page가 세션 없이 거부된다(G1).
-- 역할 검사: 역할 표의 칸마다 허용·거부 케이스.
+## 테스트 (`tests/auth.test.ts`, 28건)
+- 게이트 검사(G1): `"use server"` 파일의 export가 전부 래퍼 상수인지, 모든 `page.tsx`가 `definePage`인지, `route.ts`가 없는지 소스를 스캔. 변이 검증: 페이지에서 래퍼를 빼면 실패함을 확인했다.
+- 역할 검사: 등록된 액션 24개·페이지 9개의 역할이 테스트 안의 역할 표와 정확히 일치해야 통과(역할을 바꾸면 표·`API.md`도 같이 바꾼다). 실제 액션 호출로 세션 없음→로그인, 임직원·고객 관리자→거부도 확인.
+- 공급자 검사: 서명 위조·만료·운영 거부(dev), 잘못된 키·발급자·대상·만료·`token_use`·역할 누락·`alg=none`(Cognito).
+- 로컬 경로 입력은 운영에서 플래그와 무관하게 꺼진다(G2).
 - 교차 테넌트: 테넌트 A 세션이 B의 행을 못 읽고 못 쓴다(TEST.md).
 
 ## Related Docs

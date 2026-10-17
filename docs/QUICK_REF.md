@@ -8,7 +8,7 @@
 
 ## 명령
 ```bash
-npm run dev
+npm run dev                       # 처음 열면 /login — 개발용 로그인(CM 운영자). 로컬 경로 입력은 .env.local에 ENABLE_LOCAL_PATH_INGEST=1
 npx prisma migrate dev
 npm run verify                    # 릴리스 게이트 한 줄: lint · 타입 · 단위 · DB 통합(격리 포함) · 빌드 · 운영 의존성 audit (ADR-009)
 npm run lint && npm test          # 단위 테스트. DB 테스트는 건너뜀
