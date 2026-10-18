@@ -9,6 +9,8 @@ export interface ObjectStore {
   get(key: string): Promise<Buffer>;
   exists(key: string): Promise<boolean>;
   delete(key: string): Promise<void>;
+  /** 접두사로 시작하는 모든 키(오프보딩 내보내기·삭제용). */
+  list(prefix: string): Promise<string[]>;
 }
 
 export class ObjectNotFoundError extends Error {
@@ -38,3 +40,12 @@ export function keyBelongsTo(key: string, tenantId: string | null): boolean {
   if (key.includes("..") || key.includes("\\") || key.startsWith("/")) return false;
   return key.startsWith(`tenants/${tenantId ?? SHARED}/`);
 }
+
+/** 접두사 아래 객체를 모두 지우고 지운 개수를 돌려준다(오프보딩 삭제). 접두사는 `tenants/<id>/` 형태만 허용한다. */
+export async function deletePrefix(store: ObjectStore, prefix: string): Promise<number> {
+  if (!/^tenants\/[0-9a-f-]{36}\/(.*\/)?$/.test(prefix) || prefix.includes("..")) throw new Error(`허용되지 않는 삭제 접두사: ${prefix}`);
+  const keys = await store.list(prefix);
+  for (const k of keys) await store.delete(k);
+  return keys.length;
+}
+

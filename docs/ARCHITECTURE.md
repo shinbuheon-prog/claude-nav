@@ -14,7 +14,8 @@
 - **B3 완료(2026-10-18)**: 공식 문서 확인·사용량 수집·AI 분해가 Postgres `jobs` 큐의 작업이고, 버튼은 작업을 등록만 한다. 작업자(`npm run worker`)·일 1회 스케줄 등록(`npm run jobs:schedule`)이 있다. 파싱(`ingest.parse`)은 파일 저장소 추상화(B5)와 함께 옮긴다.
 - **B4 완료(2026-10-18)**: AI 호출이 제공자 인터페이스 + DB 계량·한도 뒤로 들어갔다(Bedrock 어댑터는 미검증, DN-4).
 - **B5 완료(2026-10-18)**: 업로드 원본은 객체 저장소(`src/lib/storage`), 고객 Analytics 키는 비밀 저장소(`src/lib/secrets`), 마스킹 사전은 DB(`mask_entities`)에 있고 파싱은 `ingest.parse` 작업이다. 로컬 디스크 어댑터는 개발 전용이고 운영은 거부한다. S3·Secrets Manager 어댑터는 접근 권한 확보 전이라 미검증.
-- **아직 서버에 올릴 수 없다.** Cognito 로그인 흐름·관측성(B6)·IaC(B7)·실제 AWS 어댑터 검증이 남았다. §8 참조.
+- **B6 완료(2026-10-18)**: 구조화 로그(허용 필드·요청 id·작업 id), `/healthz`·`/readyz`, 알림 발신함과 P1·일일 요약, 보존 소거(`retention.purge`), 오프보딩(내보내기·사람 승인 삭제·증빙), 공식 문서 허용 도메인 강제. SES 어댑터는 미검증.
+- **아직 서버에 올릴 수 없다.** Cognito 로그인 흐름·IaC(B7)·운영 준비(B8)·실제 AWS 어댑터 검증이 남았다. §8 참조.
 
 ## 1. 목표 구조 (v1)
 ```
@@ -85,7 +86,7 @@
 ## 5. 비동기 작업 (ADR-006)
 - `jobs(id, type, tenant_id, payload, status, attempts, run_at, locked_by, locked_until, last_error)`. 작업자는 `FOR UPDATE SKIP LOCKED`로 집어 가고 하트비트로 잠금을 연장한다.
 - **구현(B3)**: `src/lib/jobs/` — `queue.ts`(등록·집기·하트비트·완료·실패), `worker.ts`(집어서 실행, 하트비트, 재시도), `handlers.ts`·`registry.ts`(종류별 핸들러), `view.ts`(화면용 읽기). 진입점은 `scripts/worker.mts`(상시 또는 `--once`)와 `scripts/jobs-schedule.mts`.
-- 종류: 구현 `docs.check`·`analytics.collect`·`ai.decompose`·`ingest.parse`(B5). 계획 `retention.purge`(B6).
+- 종류(구현): `docs.check`·`analytics.collect`·`ai.decompose`·`ingest.parse`·`alerts.dispatch`·`alerts.daily`·`retention.purge`(주 1회, KST 일요일)·`tenant.export`·`tenant.delete`(B6).
 - 집기: 한 문장 `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING`. 잠금 120초, 작업자가 30초마다 연장. 잠금이 만료된 `running`은 다른 작업자가 이어 받고(시도 횟수 +1), 재시도가 소진된 만료는 `failed`로 닫는다.
 - 재시도: 예외는 3회까지(대기 30초·2분·8분). 핸들러가 `ok:false`를 돌려주거나 `NonRetryableError`(키 거부·크레딧 없음·입력 오류)를 던지면 재시도 없이 `failed`. 오류 문구는 키 모양을 지우고 500자로 줄여 저장한다.
 - 중복 방지: 같은 `job_key`의 진행 중(`queued`·`running`) 작업은 하나(부분 유일 인덱스). 버튼 연타·스케줄과 수동 실행의 겹침을 막는다. 일 1회 스케줄은 "오늘(KST) 스케줄이 등록한 같은 종류·테넌트 작업이 이미 있으면 건너뜀".
@@ -100,6 +101,16 @@
 - **비밀 저장소(`src/lib/secrets`)**: `SecretStore { get·put·delete }`, 논리 이름 `analytics/<테넌트 id>`. 어댑터 `file`(개발 전용, data/secrets, 권한 600, 환경 변수 `SECRET_…`가 우선)·`aws`(Secrets Manager, 비밀 ID `<SECRETS_PREFIX>/<이름>`, 삭제는 복구 기간 없이 즉시, **미검증**)·`memory`. `SECRETS_PROVIDER` — 운영은 지정 필수·aws만. DB(`analytics_keys.secret_arn`)에는 참조 문자열·마지막 4자리·상태만 두고 값은 두지 않는다. 키는 로그·오류·감사 기록에 쓰지 않는다. 앱 기동 비밀(DB 자격·AI 키)은 환경 변수로 주입한다(운영은 컨테이너 비밀 주입, B7).
 - **마스킹 사전(`src/lib/mask`, 테이블 `mask_entities`, 분류 C)**: 운영자가 `/masking`에서 추가·퇴역(지우지 않고 이력 보존)한다. 같은 이름(대소문자 무시)의 활성 행은 하나. 읽기는 모든 역할, 쓰기는 운영자·시스템. 이름은 로그·감사 기록에 쓰지 않고 감사에는 id만. `findMaskHints(text, 이름 목록)`·`checkApprovalGates(…, 이름 목록)`는 목록을 인자로 받는 순수 함수이고 읽기는 `loadEntities`(프로세스 내 30초 캐시)가 한다. 사전이 비면 검수 화면과 사전 화면이 경고한다(고객사명 자동 탐지 꺼짐).
 - **로컬 디스크 규칙**: `data/uploads·secrets·mask·tmp` 경로는 개발 전용 어댑터(storage/local, secrets/index, auth/dev) 밖에 없고, 파일 쓰기는 `os.tmpdir()` 안에서만 한다(`tests/storage.test.ts`가 소스를 스캔해 막는다).
+
+## 5-2. 관측성·알림·보존·오프보딩 (B6, ADR-007·011, 게이트 G6)
+- **구조화 로그(`src/lib/log.ts`)**: 한 줄 JSON을 표준 출력으로(컨테이너는 CloudWatch가 수집). **허용 필드 목록**의 키만 남고(`entry`·`role`·`status`·`durationMs`·`jobType`·`jobId`·`errorName`·`provider`·`model`·토큰·금액 등), 그 밖의 키·객체·배열 값은 버려지며, 문자열 값은 이메일·API 키 모양을 가리고 200자로 줄인다. 그래서 질문 원문·답변·이메일·키·고객사명은 필드로 넘겨도 남지 않는다. 요청 id(진입점 래퍼가 부여)·작업 id는 AsyncLocalStorage로 따라다니고 테넌트 id는 DB 컨텍스트에서 붙는다. 앱 코드의 `console.*`는 ESLint와 테스트가 금지한다(`log.ts`만 출력). 레벨은 `LOG_LEVEL`.
+- **무엇을 남기나**: 액션 실행(진입점 이름·역할·소요 시간)·권한 거부·예상 못 한 오류(오류 이름만), 작업 시작·종료·재시도·잠금 상실, AI 호출(제공자·모델·토큰·금액·소요 시간)·한도 도달, 보존 소거 건수, 알림 생성, 헬스체크 실패.
+- **헬스체크(`/healthz`·`/readyz`)**: 공개 Route Handler(세션 게이트 밖, GET만, 데이터 접근 모듈을 직접 import하지 않음 — 테스트가 고정). `/healthz`는 프로세스 + DB 연결(ECS 상태 확인), `/readyz`는 DB·인증·저장소·비밀·알림 설정이 이 환경에서 유효한가(막음) + AI 설정·10분 넘게 대기한 작업(알림만). 응답은 검사 이름과 통과 여부뿐이다.
+- **알림(`src/lib/alerts`)**: 만드는 쪽이 `createAlert`로 `alerts` 발신함(분류 E, 같은 `dedupe_key`는 한 번)에 넣고 `alerts.dispatch` 작업이 어댑터로 보낸다 — 요청 경로가 메일 장애로 느려지지 않는다. 실패하면 시도 횟수·오류를 남기고 작업이 재시도하며 보낸 것은 다시 보내지 않는다. 어댑터 `log`(개발, 종류·등급만 로그)·`ses`(운영, 미검증). 수신자 `ALERT_RECIPIENTS`(주·부 담당, DN-2).
+- **알림 규칙(ADR-007)**: **즉시(P1)** — AI 전체 일 상한 80%·100% 도달(구현). 전면 장애는 외부 모니터가 `/healthz`를 보고, 격리 의심은 사람이 보고한다(RB-5). **일일 요약(P3, 매일)** — 24시간 작업 실패·10분 넘게 대기한 작업·재확인 대기(가장 오래된 날수, 3일 넘으면 표시)·AI 사용량과 월 상한 80% 테넌트 수·못 보낸 알림·마지막 보존 소거. 본문에는 건수·종류·기간만 쓴다.
+- **보존 소거(`retention.purge`, 주 1회)**: 문의 13개월(테넌트 `retention_months`)·사용자별 비용의 이메일·이름 13개월·감사 로그 36개월·끝난 작업 기록 90일·보낸 알림 12개월. 결과 건수만 감사 이벤트로 남기고 `dryRun` 미리보기가 있다. 업로드 원본은 오프보딩 삭제가 지운다(계약 종료 후 30일).
+- **오프보딩(`src/lib/offboarding`, 화면 `/offboarding`, 테이블 `data_exports`)**: 해지 통보(테넌트 `readonly`, 읽기 전용의 실제 강제는 BILLING 단계) → `tenant.export` 작업이 표별 JSON·CSV(수식 시작 문자 무력화)와 원본 사본·manifest(건수·해시)를 `tenants/<id>/exports/<요청 id>/`에 저장 → 운영자가 고객 수령 확인 → 통보일 + 30일 유예 → **사람(운영자)이 삭제 승인** → `tenant.delete` 작업(전역 작업, 승인·유예를 다시 확인)이 저장소 객체·비밀·DB를 자식부터 지우고 증빙(`data_exports.evidence`, 테넌트 없는 감사 이벤트 `tenant.deleted`)을 남긴다. 승인은 DB 트리거 `guard_delete_approval`이 운영자 역할만 허용한다(시스템 작업·고객 역할 거부, 승인 기록 없는 실행 거부, P2). 내보내기의 고객 전달(서명 URL 다운로드)은 B7.
+- **공식 문서 수집 허용 도메인**: `OFFICIAL_DOC_ALLOWLIST`(기본 4개 호스트, https만, 사용자 정보·포트·목록 밖 호스트 거부)를 모든 수집 요청 전에, 리다이렉트는 한 단계씩 같은 규칙으로 검사한다(SSRF 방지).
 
 ## 6. AI 호출 (ADR-003·010)
 - **제공자 인터페이스(`src/lib/ai/types.ts`)**: `AiProvider { name; available(); modelFor(tier); structured(req) }`. `structured`는 시스템·사용자 프롬프트와 도구 정의(출력 스키마 강제)를 받아 도구 입력과 토큰 수를 돌려준다. 분해·답변은 이 한 가지 호출 위에 서 있어서 임베딩 등 새 용도는 같은 방식으로 더한다. 어댑터: `providers/anthropic.ts`(내부 v0·평가 전용), `providers/bedrock.ts`(Converse API, 미검증 — DN-4), `providers/fake.ts`(시험·계약 기준 구현).
@@ -133,7 +144,7 @@
 | **B3 ✅** | **작업 큐**: `jobs` 테이블·작업자 진입점, 기존 수집·감시·파싱·분해를 작업으로 이전 | 아니오 | G4 일부 |
 | **B4 ✅** | **AI 제공자 인터페이스 + 계량**: `ai_usage_daily`, 테넌트 상한, 전역 장부 폐기. Bedrock 어댑터는 접근 권한 확보 후 | 어댑터 검증만 예(DN-4) | G9 |
 | **B5 ✅** | **저장소·비밀·마스킹 사전 추상화**: 로컬 디스크/S3, 파일/Secrets Manager, 마스킹 사전 DB화 | 어댑터 검증만 예 | G4·G5 |
-| B6 | **관측성·보존**: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제 | 알람만 예 | G6 |
+| **B6 ✅** | **관측성·보존**: 로거·요청 id·`/healthz`, 알림 규칙, `retention.purge`, 오프보딩 내보내기·삭제 | 알람만 예 | G6 |
 | B7 | **IaC·이미지·파이프라인**: 웹·작업자 Dockerfile, CDK 스택(staging), 배포 파이프라인(11/1 이후 Actions) | 예 | G7·G8 |
 | B8 | **운영 준비**: 런북 10종 검증, 복구 훈련, 법무 문서 검토, 부 담당 지정 | 예 | G7·G11·G12 |
 

@@ -45,6 +45,7 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
     { table: "audit_events", delegate: "auditEvent", make: (w) => db.auditEvent.create({ data: { action: TAG, targetType: "t", tenantId: w } }), tenantOf: col, where: own },
     { table: "jobs", delegate: "job", make: (w) => db.job.create({ data: { type: TAG, tenantId: w, createdBy: TAG } }), tenantOf: col, where: own },
     { table: "ai_usage_daily", delegate: "aiUsageDaily", make: (w) => db.aiUsageDaily.create({ data: { tenantId: w, day: D, model: TAG, purpose: "answer", source: "fake" } }), tenantOf: col, where: own },
+    { table: "data_exports", delegate: "dataExport", make: (w) => db.dataExport.create({ data: { tenantId: w, tenantRef: TAG, kind: "export", requestedBy: TAG } }), tenantOf: col, where: own },
     { table: "usage_uploads", delegate: "usageUpload", make: async (w) => void (ids.upload = { ...(ids.upload ?? {}), [k(w)]: (await db.usageUpload.create({ data: { tenantId: w!, source: "seed", schemaVersion: TAG, periodStart: D, periodEnd: D } })).id }), tenantOf: col, where: own },
     { table: "usage_rows", delegate: "usageRow", make: (w) => db.usageRow.create({ data: { uploadId: ids.upload[k(w)], tenantId: w!, date: D } }), tenantOf: col, where: own },
     { table: "analytics_raw", delegate: "analyticsRaw", make: (w) => db.analyticsRaw.create({ data: { tenantId: w!, endpoint: TAG, day: D, body: {}, bodyHash: "h" } }), tenantOf: col, where: own },
@@ -79,7 +80,7 @@ describe.skipIf(!enabled)("테넌트 격리: 실제 DB", () => {
       await db.asset.deleteMany({ where: { id: { in: assets.map((a) => a.id) } } }); // asset_pages cascade
       await db.inquiry.deleteMany({ where: { question: TAG } });
       await db.auditEvent.deleteMany({ where: { action: TAG } });
-      for (const m of ["aiUsageDaily", "tenantEntitlement", "job", "user", "usageUpload", "analyticsRaw", "analyticsDailySummary", "analyticsUserSpend", "analyticsAdoption", "analyticsGroupName", "analyticsKey", "subscription"] as const) {
+      for (const m of ["dataExport", "aiUsageDaily", "tenantEntitlement", "job", "user", "usageUpload", "analyticsRaw", "analyticsDailySummary", "analyticsUserSpend", "analyticsAdoption", "analyticsGroupName", "analyticsKey", "subscription"] as const) {
         await (db as any)[m].deleteMany({ where: { tenantId: { in: tids } } });
       }
       await db.usageRow.deleteMany({ where: { tenantId: { in: tids } } });

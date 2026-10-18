@@ -19,6 +19,12 @@ const eslintConfig = defineConfig([
     // 앱이 만든 작업 트리 복사본은 검사 대상이 아니다 (2026-10-18, 린트가 복사본까지 훑어 오류가 부풀었음)
     ".claude/**",
   ]),
+  // ADR-007 (2026-10-18): 앱 코드는 console 대신 구조화 로거(src/lib/log.ts)를 쓴다 — 허용 필드만 남아 개인정보가 새지 않는다.
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/lib/log.ts"],
+    rules: { "no-console": "error" },
+  },
   // ADR-005 (2026-10-18): 원시 Prisma 클라이언트는 테넌트 세션 변수 없이 RLS를 우회·무력화할 수 있다.
   // 앱 코드는 `@/lib/tenancy`의 `db`·`runAs`만 쓴다. `src/lib/tenancy/` 안에서만 원시 클라이언트를 만든다.
   {

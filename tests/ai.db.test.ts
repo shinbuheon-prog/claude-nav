@@ -157,6 +157,7 @@ describe.skipIf(!enabled)("AI 계량·한도: 실제 DB", () => {
 
   it("전체 하루 상한: 모든 테넌트의 합이 닿으면 누구의 호출도 막힌다", async () => {
     fake();
+    const t0 = new Date(Date.now() - 2000);
     const base = (await month()).today.micro;
     vi.stubEnv("AI_DAILY_LIMIT_USD", String((base + 2 * COST - 100) / 1_000_000));
     await asA(() => callStructured(CALL));
@@ -164,6 +165,15 @@ describe.skipIf(!enabled)("AI 계량·한도: 실제 DB", () => {
     await expect(asA(() => callStructured(CALL))).rejects.toMatchObject({ scope: "global_day" });
     await expect(runAs(ctxOperator(), () => callStructured(CALL))).rejects.toMatchObject({ scope: "global_day" });
     await expect(runAs(ctxTenant(B, "member"), () => callStructured(CALL))).rejects.toBeInstanceOf(AiLimitError);
+    // ADR-007: 전체 일 상한 80%·100% 도달은 P1 알림이 발신함에 쌓인다
+    const alerts = await runAs(ctxOperator(), () => db.alert.findMany({ where: { createdAt: { gte: t0 }, kind: { in: ["ai.limit_warn", "ai.limit_reached"] } } }));
+    expect(alerts.length).toBeGreaterThanOrEqual(1);
+    expect(alerts.every((a) => a.severity === "P1" && a.subject.startsWith("[P1] AI 일 상한"))).toBe(true);
+    expect(alerts.map((a) => a.body).join("")).not.toMatch(/@/);
+    await runAs(ctxOperator(), async () => {
+      await db.alert.deleteMany({ where: { createdAt: { gte: t0 }, kind: { in: ["ai.limit_warn", "ai.limit_reached"] } } });
+      await db.job.deleteMany({ where: { type: "alerts.dispatch", createdAt: { gte: t0 } } });
+    });
     // 이 시험이 남긴 전체 알림 이벤트(상한 값으로 식별)는 정리하지 않으면 실제 알림과 섞인다
     await runAs(ctxOperator(), () => db.auditEvent.deleteMany({ where: { targetType: "ai_limit", targetId: { startsWith: "global_day:" }, diff: { path: ["limitMicroUsd"], equals: base + 2 * COST - 100 } } }));
   });

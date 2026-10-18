@@ -12,11 +12,11 @@
 |---|---|---|---|---|
 | Anthropic API (직접) | 답변 생성·분해 | **구현(내부 v0·평가 전용, 운영은 `AI_ALLOW_DIRECT_ANTHROPIC=1` 명시 시에만)** | API 키(`ANTHROPIC_API_KEY`) | 고객 경로에서는 쓰지 않는다(ADR-003). 저장은 미국, 추론 기본 글로벌 → [SECURITY_REGION.md](SECURITY_REGION.md) |
 | Amazon Bedrock | 고객 경로 답변·분해·임베딩 | **어댑터 구현·미검증(B4, 접근 권한 확보 전)**. 임베딩은 미도입 | IAM 역할 | 지역 엔드포인트 기본. 접근 권한 확보가 선행(DN-4) |
-| Anthropic 공식 문서(HTTP) | 일 1회 수집·변경 감시 | **구현**(`src/lib/docs/`) | 없음 | `support.claude.com`·`platform.claude.com` 등은 `URL + .md` 원문, `www.anthropic.com`은 HTML 본문 추출. 호스트당 1초 간격, 요청 헤더에 연락처, 3회 연속 실패 시 건너뜀. **허용 도메인 목록(`OFFICIAL_DOC_ALLOWLIST`)은 코드에서 아직 강제하지 않음 → B6 전에 강제**. `.md` 주소는 문서화된 계약이 아님(변경 시 조용히 깨질 수 있음) |
+| Anthropic 공식 문서(HTTP) | 일 1회 수집·변경 감시 | **구현**(`src/lib/docs/`) | 없음 | `support.claude.com`·`platform.claude.com` 등은 `URL + .md` 원문, `www.anthropic.com`은 HTML 본문 추출. 호스트당 1초 간격, 요청 헤더에 연락처, 3회 연속 실패 시 건너뜀. **허용 도메인 목록(`OFFICIAL_DOC_ALLOWLIST`)을 코드에서 강제(B6)**: https만, 리다이렉트도 한 단계씩 검사. `.md` 주소는 문서화된 계약이 아님(변경 시 조용히 깨질 수 있음) |
 | Claude Enterprise Analytics API | 활동·시트·비용·토큰·채택 | **구현(실키 미검증)**(`src/lib/analytics/`) | 고객 Primary owner가 발급한 `read:analytics` 키, `x-api-key` + `anthropic-version` | `https://api.anthropic.com/v1/organizations/analytics/`. 2026-01-01 이후, 활동 1일 지연, 비용 월 마감+7일까지 수정, 조직당 60 rpm(자체 30 rpm), 커서는 질의에 고정, 금액은 센트 소수 문자열. 키 없이 호출하면 401(경로 실재 확인, 2026-10-17). 응답은 "(Beta)" 표기 |
 | Claude Compliance API | 감사 로그·개별 행동·대화 | 미구현(v2) | 별도 키, 테넌트 opt-in | Analytics가 사용량을 맡는다 |
 | Amazon Cognito | 인증 | **ID 토큰 검증만 구현(B2)**, 로그인 흐름은 DN-3 이후 | | AUTH.md |
-| Amazon SES | 알림 메일 | 미구현(B6) | IAM | 일일 요약·P1 알림 |
+| Amazon SES | 알림 메일 | **어댑터 구현·미검증(B6, AWS 계정 확보 전)** | IAM 역할 | 일일 요약·P1 알림. 발신 `SES_FROM`, 수신 `ALERT_RECIPIENTS` |
 | Amazon S3 | 업로드 원본 저장 | **어댑터 구현·미검증(B5, 접근 권한 확보 전)**. 내보내기·presigned URL은 B6 | IAM 역할 | 버킷 `S3_BUCKET_UPLOADS`, 선택 KMS |
 | AWS Secrets Manager | 고객 Analytics 키 보관 | **어댑터 구현·미검증(B5)** | IAM 역할 | 비밀 ID `<접두사>/analytics/<테넌트 id>` |
 
@@ -28,6 +28,7 @@
 | 자산 | `ingestPathAction`·`importQa76Action`·`importOfficialAction` | cm_operator + **개발 전용 플래그** | 로컬 경로 읽기. 운영에서는 항상 거부, 개발에서는 `ENABLE_LOCAL_PATH_INGEST=1`일 때만 |
 | 자산 | `uploadAction`, `decomposeAction` | cm_operator(·tenant_admin) | `uploadAction`은 저장소에 올리고 `ingest.parse` 작업을 등록, `decomposeAction`은 `ai.decompose` 작업을 등록만 한다(B3·B5) |
 | 마스킹 | `addMaskEntityAction`, `retireMaskEntityAction` | cm_operator | 마스킹 사전 추가·퇴역(감사에는 id만) |
+| 오프보딩 | `startOffboardingAction`, `confirmExportAction`, `approveDeletionAction`, `cancelOffboardingAction` | cm_operator | 해지 통보·수령 확인·**삭제 승인(사람만, DB 트리거)**·취소. 삭제는 승인된 요청만 작업이 실행 |
 | 검수 | `approveAction`·`rejectAction`·`mergeAction`·`bulkApproveAction`·`assignPlanAction` | cm_operator | 승인은 사람만(P2) |
 | 문의 | `askAction`, `verdictAction`, `resolveAction` | any(member·tenant_admin·cm_operator), cm_operator, cm_operator | 임직원이 쓸 수 있는 유일한 진입점. 임직원 화면은 F2 이후 |
 | 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |
@@ -36,11 +37,18 @@
 
 형태: `act(name, ROLES.x, handler)`(= `defineAction`)가 세션 검사 → 역할 검사 → `runAs(세션 컨텍스트)`를 한 번에 거친다. 입력 검증·감사 기록은 각 핸들러가 한다. 게이트가 없는 export는 테스트가 실패시킨다.
 
-## 장차 노출할 Route Handler (v1)
+## Route Handler
+구현(B6) — 공개, GET만, 데이터 접근 모듈을 직접 쓰지 않음(`tests/auth.test.ts`가 파일 목록을 고정):
+
 | 경로 | 메서드 | 역할 | 설명 |
 |---|---|---|---|
-| `/healthz` | GET | 없음 | 프로세스·DB 연결 확인(비밀·테넌트 정보 없음) |
-| `/readyz` | GET | 없음 | 배포 준비 확인 |
+| `/healthz` | GET | 없음 | **구현.** 프로세스·DB 연결. `{"status":"ok"}` 200 또는 `{"status":"degraded"}` 503. ECS·로드밸런서 상태 확인 |
+| `/readyz` | GET | 없음 | **구현.** `{status, checks:{db,auth,storage,secrets,alerts,ai,queue}}`(이름→통과 여부). db·auth·storage·secrets·alerts가 실패하면 503, ai·queue는 알려만 줌. 값·오류 문구는 내지 않음 |
+
+계획:
+
+| 경로 | 메서드 | 역할 | 설명 |
+|---|---|---|---|
 | `/api/uploads/presign` | POST | tenant_admin, cm | S3 업로드 URL |
 | `/api/exports/:id` | GET | tenant_admin | 내보내기 다운로드(서명 URL) |
 

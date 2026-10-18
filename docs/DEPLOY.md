@@ -36,7 +36,9 @@
 | `COGNITO_USER_POOL_ID` · `COGNITO_CLIENT_ID` | 인증 | 스택 |
 | `S3_BUCKET_UPLOADS` · `S3_BUCKET_EXPORTS` | 파일 | 스택 |
 | `SES_FROM` | 알림 | 스택 |
-| `OFFICIAL_DOC_ALLOWLIST` | 공식 문서 수집 허용 도메인(코드에서 실제로 강제할 것) | 스택 |
+| `OFFICIAL_DOC_ALLOWLIST` | 공식 문서 수집 허용 호스트(쉼표). 코드가 강제한다(B6). 비우면 기본 4개 | 스택 |
+| `ALERT_PROVIDER`·`ALERT_RECIPIENTS`·`SES_FROM` | 알림 어댑터(운영 ses 필수), 수신자(주·부 담당), 발신 주소 | 스택 |
+| `LOG_LEVEL` | 로그 수준(기본 info). 로그는 허용 필드만 남는다 | 스택 |
 | `DOCS_CHECK_CONTACT` | 수집 요청 헤더의 연락처 | 스택 |
 | `FRESHNESS_CYCLE_DAYS` | 카테고리별 검토 주기 덮어쓰기(JSON) | 스택 |
 | `ENABLE_LOCAL_PATH_INGEST` | 로컬 경로 입력 기능. **운영 빌드에서 제거**, 개발 전용 | 개발 |

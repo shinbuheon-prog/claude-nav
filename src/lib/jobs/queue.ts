@@ -70,7 +70,11 @@ export async function scheduleDaily(now = new Date()) {
   const keys = await db.analyticsKey.findMany({ where: { status: { not: "revoked" } }, select: { tenantId: true } });
   const collects = [];
   for (const k of keys) collects.push(await enqueueDaily({ type: "analytics.collect", tenantId: k.tenantId, key: `analytics.collect:${k.tenantId}` }, now));
-  return { docs, collects };
+  const summary = await enqueueDaily({ type: "alerts.daily", key: "alerts.daily" }, now);
+  // 보존 소거는 주 1회(KST 일요일)
+  const sunday = new Date(now.getTime() + KST_OFFSET_MS).getUTCDay() === 0;
+  const purge = sunday ? await enqueueDaily({ type: "retention.purge", key: "retention.purge" }, now) : null;
+  return { docs, collects, summary, purge };
 }
 
 /** 잠금이 만료됐고 재시도도 남지 않은 작업을 실패로 닫는다. */

@@ -198,11 +198,17 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
   });
   it("모든 page.tsx의 기본 export는 definePage·definePublicPage로 감싼다", () => {
     const pages = files.filter((f) => f.endsWith(`${path.sep}page.tsx`) || f.endsWith("/page.tsx"));
-    expect(pages.length).toBeGreaterThanOrEqual(10);
+    expect(pages.length).toBeGreaterThanOrEqual(11);
     for (const f of pages) expect(fs.readFileSync(f, "utf8"), `${rel(f)}: 게이트 없는 페이지`).toMatch(/export default (definePage|definePublicPage)\(/);
   });
-  it("Route Handler(route.ts)는 아직 없다 — 생기면 게이트 규칙을 먼저 정한다", () => {
-    expect(files.filter((f) => /(^|[\\/])route\.(ts|tsx|js)$/.test(f)).map(rel)).toEqual([]);
+  it("Route Handler(route.ts)는 공개 상태 확인 둘뿐이다(healthz·readyz, GET만) — 다른 것이 생기면 게이트 규칙을 먼저 정한다", () => {
+    const routes = files.filter((f) => /(^|[\\/])route\.(ts|tsx|js)$/.test(f)).map(rel).sort();
+    expect(routes).toEqual(["healthz/route.ts", "readyz/route.ts"]);
+    for (const r of routes) {
+      const src = fs.readFileSync(path.join(APP, r), "utf8");
+      expect(src, `${r}: GET 외 메서드`).not.toMatch(/export (async )?function (POST|PUT|PATCH|DELETE)/);
+      expect(src, `${r}: DB·테넌트·세션을 직접 쓰면 안 된다`).not.toMatch(/lib\/tenancy|lib\/auth/);
+    }
   });
   it("레이아웃은 DB(tenancy)를 직접 쓰지 않는다 (세션 표시만)", () => {
     expect(fs.readFileSync(path.join(APP, "layout.tsx"), "utf8")).not.toMatch(/lib\/tenancy/);
@@ -218,9 +224,10 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
     checkDocsAction: OP, clearReconfirmAction: OP, startRevisionAction: OP, ignoreDocCandidateAction: OP,
     createTenantAction: OP, registerKeyAction: OP, revokeKeyAction: OP, collectNowAction: OP, setGroupNameAction: OP,
     addMaskEntityAction: OP, retireMaskEntityAction: OP,
+    startOffboardingAction: OP, confirmExportAction: OP, approveDeletionAction: OP, cancelOffboardingAction: OP,
     devLoginAction: "public", logoutAction: "public",
   };
-  const EXPECTED_PAGES: Record<string, string[] | "public"> = { "/": OP, "/ask": OP, "/assets": OP, "/contents": OP, "/insights": OP, "/review": OP, "/unresolved": OP, "/usage": OP, "/masking": OP, "/login": "public" };
+  const EXPECTED_PAGES: Record<string, string[] | "public"> = { "/": OP, "/ask": OP, "/assets": OP, "/contents": OP, "/insights": OP, "/review": OP, "/unresolved": OP, "/usage": OP, "/masking": OP, "/offboarding": OP, "/login": "public" };
 
   it("등록된 Server Action과 선언된 역할이 역할 표와 일치한다", async () => {
     await import("../src/app/actions");

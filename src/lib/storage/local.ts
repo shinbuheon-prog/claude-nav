@@ -39,5 +39,24 @@ export function localStore(root: string = process.env.STORAGE_LOCAL_DIR ?? path.
     async delete(key) {
       await fs.rm(resolve(key), { force: true });
     },
+    async list(prefix) {
+      const start = resolve(prefix.replace(/\/$/, "") || ".");
+      const out: string[] = [];
+      const walk = async (dir: string) => {
+        let entries: import("node:fs").Dirent[];
+        try {
+          entries = await fs.readdir(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const e of entries) {
+          const p = path.join(dir, e.name);
+          if (e.isDirectory()) await walk(p);
+          else out.push(path.relative(base, p).split(path.sep).join("/"));
+        }
+      };
+      await walk(start);
+      return out.filter((k) => k.startsWith(prefix)).sort();
+    },
   };
 }

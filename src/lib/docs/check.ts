@@ -1,7 +1,7 @@
 import { db } from "../tenancy";
 import { OPERATOR } from "../operator";
 import { articleId, hashBody, parseLlmsSections, summarizeDiff } from "./diff";
-import { fetchDocBody, userAgent, type FetchLike } from "./fetch";
+import { fetchAllowed, fetchDocBody, userAgent, type FetchLike } from "./fetch";
 
 /**
  * 공식 문서 변경 감시 (RV-38~42, 53, 57). 첫 수집이 기준선이고, 이후 본문 해시가 달라지면
@@ -138,7 +138,7 @@ export async function recordFetch(docId: string, code: string | null, body: stri
 export async function discoverNewDocs(fetchImpl: FetchLike = fetch as unknown as FetchLike): Promise<NonNullable<CheckReport["discovery"]>> {
   const empty = { sections: {} as Record<string, number>, total: 0, added: 0, ids: [] as string[] };
   try {
-    const res = await fetchImpl(LLMS_URL, { headers: { "user-agent": userAgent() }, redirect: "follow" });
+    const res = await fetchAllowed(LLMS_URL, fetchImpl, { headers: { "user-agent": userAgent() } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const links = parseLlmsSections(await res.text(), WATCH_SECTIONS);
     const known = new Set((await db.officialDoc.findMany({ select: { url: true } })).map((d) => articleId(d.url)).filter(Boolean) as string[]);

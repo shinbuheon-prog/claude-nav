@@ -2,7 +2,11 @@ import { humanizeAiError } from "../ai/errors";
 import { AiLimitError, AiUnavailableError } from "../ai/types";
 import { collectTenant } from "../analytics/collect";
 import { checkOfficialDocs, citedInSections } from "../docs/check";
+import { createDailySummary } from "../alerts/daily";
+import { dispatchPending } from "../alerts";
 import { decomposeAsset, parseAsset } from "../ingest/ingest";
+import { runDeletion, runExport } from "../offboarding/flow";
+import { purgeExpired } from "../retention/purge";
 import { takeDailySnapshot } from "../insights/snapshot";
 import { db } from "../tenancy";
 import { NonRetryableError, type JobHandler } from "./types";
@@ -73,5 +77,45 @@ export const ingestParseHandler: JobHandler = async (job) => {
   if (!assetId) throw new NonRetryableError("assetId가 없습니다.");
   const r = await parseAsset(assetId);
   return { ok: true, summary: r.skipped ? "이미 파싱된 파일입니다." : `${r.pages}페이지 파싱`, data: { pages: r.pages } };
+};
+
+/** 알림 발신함의 보내지 않은 알림을 전달한다. 실패하면 예외 → 재시도(백오프). */
+export const alertsDispatchHandler: JobHandler = async () => {
+  const r = await dispatchPending();
+  return { ok: true, summary: `알림 ${r.sent}건 전달`, data: { sent: r.sent } };
+};
+
+/** 일일 요약을 만들어 발신함에 넣는다(같은 날 한 번). 전달은 `alerts.dispatch`가 한다. */
+export const alertsDailyHandler: JobHandler = async () => {
+  const r = await createDailySummary();
+  return { ok: true, summary: r.created ? `일일 요약 생성(확인 필요 ${r.attention}건)` : "오늘 요약은 이미 있습니다.", data: { attention: r.attention } };
+};
+
+/** 보존 만료 소거(주 1회). payload.dryRun이면 세기만 한다. */
+export const retentionPurgeHandler: JobHandler = async (job) => {
+  const c = await purgeExpired(new Date(), { dryRun: job.payload.dryRun === true });
+  return { ok: true, summary: `${job.payload.dryRun === true ? "(미리보기) " : ""}문의 ${c.inquiries} · 개인 비용 ${c.personalUsagePeriods}개월분 · 감사 ${c.auditEvents} · 작업 ${c.jobs} · 알림 ${c.alerts}`, data: { ...c } };
+};
+
+/** 테넌트 내보내기 생성(오프보딩). */
+export const tenantExportHandler: JobHandler = async (job) => {
+  const exportId = typeof job.payload.exportId === "string" ? job.payload.exportId : "";
+  if (!exportId) throw new NonRetryableError("exportId가 없습니다.");
+  const r = await runExport(exportId);
+  return { ok: true, summary: `내보내기 파일 ${r.files}개 (표 ${r.rows}행)`, data: { ...r } };
+};
+
+/** 승인된 테넌트 삭제 실행(오프보딩). 승인·유예 조건이 맞지 않으면 재시도 없이 실패. */
+export const tenantDeleteHandler: JobHandler = async (job) => {
+  const requestId = typeof job.payload.requestId === "string" ? job.payload.requestId : "";
+  if (!requestId) throw new NonRetryableError("requestId가 없습니다.");
+  try {
+    const ev = await runDeletion(requestId);
+    return { ok: true, summary: "삭제 완료(증빙 기록됨)", data: { evidence: ev } };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (/승인되지 않은|유예 기간|찾을 수 없습니다/.test(msg)) throw new NonRetryableError(msg);
+    throw e;
+  }
 };
 

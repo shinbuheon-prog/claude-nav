@@ -4,7 +4,7 @@ import { ObjectNotFoundError, type ObjectStore } from "./types";
  * Amazon S3 저장소 — 운영 기본. **미검증**: AWS 계정이 없어 실제 호출을 해 보지 못했고, 요청 형태는 계약 테스트(가짜 클라이언트)로만 확인했다.
  * 버킷은 S3_BUCKET_UPLOADS, 리전은 AWS_REGION 하나, KMS 키는 S3_KMS_KEY_ID(없으면 버킷 기본 암호화). 버저닝·수명주기는 IaC(B7)가 설정한다.
  */
-type Send = (command: unknown) => Promise<{ Body?: { transformToByteArray(): Promise<Uint8Array> } }>;
+type Send = (command: unknown) => Promise<{ Body?: { transformToByteArray(): Promise<Uint8Array> }; Contents?: { Key?: string }[]; IsTruncated?: boolean; NextContinuationToken?: string }>;
 
 export function s3Store(opts: { send?: Send; bucket?: string } = {}): ObjectStore {
   const bucket = () => {
@@ -54,6 +54,17 @@ export function s3Store(opts: { send?: Send; bucket?: string } = {}): ObjectStor
     async delete(key) {
       const input = { Bucket: bucket(), Key: key };
       await call((sdk) => new sdk.DeleteObjectCommand(input), () => ({ op: "DeleteObject", input }));
+    },
+    async list(prefix) {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const input = { Bucket: bucket(), Prefix: prefix, ContinuationToken: token };
+        const r = await call((sdk) => new sdk.ListObjectsV2Command(input), () => ({ op: "ListObjectsV2", input }));
+        for (const c of r.Contents ?? []) if (c.Key) keys.push(c.Key);
+        token = r.IsTruncated ? r.NextContinuationToken : undefined;
+      } while (token);
+      return keys;
     },
   };
 }

@@ -7,6 +7,7 @@ import { humanizeAiError } from "@/lib/ai/errors";
 import { enqueue } from "@/lib/jobs/queue";
 import { importQa76, registerUpload, uploadMaxBytes } from "@/lib/ingest/ingest";
 import { addEntity, retireEntity } from "@/lib/mask/entities";
+import { approveDeletion, cancelOffboarding, confirmExport, startOffboarding } from "@/lib/offboarding/flow";
 import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
@@ -351,3 +352,49 @@ export const retireMaskEntityAction = act("retireMaskEntityAction", ROLES.operat
     return fail(e);
   }
 });
+
+// ───────── 오프보딩 (ADR-011, RB-10) ─────────
+// 삭제 승인은 사람(운영자 세션)만 — DB 트리거가 시스템 작업·고객 역할의 승인을 막는다(P2).
+
+const flow = (r: { ok: boolean; message: string }): ActionResult => ({ ok: r.ok, message: r.message });
+
+export const startOffboardingAction = act("startOffboardingAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  try {
+    const r = await startOffboarding(String(form.get("tenantId") ?? ""), String(form.get("noticeDate") ?? ""), "operator");
+    revalidatePath("/offboarding");
+    return flow(r);
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+export const confirmExportAction = act("confirmExportAction", ROLES.operator, async (exportId: string): Promise<ActionResult> => {
+  try {
+    const r = await confirmExport(exportId, "operator");
+    revalidatePath("/offboarding");
+    return flow(r);
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+export const approveDeletionAction = act("approveDeletionAction", ROLES.operator, async (deleteId: string): Promise<ActionResult> => {
+  try {
+    const r = await approveDeletion(deleteId, "operator");
+    revalidatePath("/offboarding");
+    return flow(r);
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+export const cancelOffboardingAction = act("cancelOffboardingAction", ROLES.operator, async (tenantId: string): Promise<ActionResult> => {
+  try {
+    const r = await cancelOffboarding(tenantId, "operator");
+    revalidatePath("/offboarding");
+    return flow(r);
+  } catch (e) {
+    return fail(e);
+  }
+});
+

@@ -77,6 +77,7 @@ model Tenant {
   jobs          Job[]
   aiUsage       AiUsageDaily[]
   entitlements  TenantEntitlement[]
+  dataExports   DataExport[]
   subscription  Subscription?
   analyticsKey  AnalyticsKey?
   analyticsRaws AnalyticsRaw[]
@@ -637,3 +638,49 @@ model MaskEntity {
   @@map("mask_entities")
 }
 
+/// 알림 발신함 (ADR-007, B6). 만드는 쪽은 행만 넣고(같은 dedupe_key는 한 번), `alerts.dispatch` 작업이 보낸다.
+/// payload에는 건수·종류·기간만 — 질문 원문·이메일·키·고객사명을 넣지 않는다. 운영자·시스템 전용(분류 E).
+model Alert {
+  id        String    @id @default(uuid()) @db.Uuid
+  kind      String // ai.limit_warn | ai.limit_reached | daily_summary | …
+  severity  String // P1 | P3
+  dedupeKey String    @unique @map("dedupe_key")
+  tenantId  String?   @map("tenant_id") @db.Uuid // 참조만(FK 없음): 테넌트 삭제 뒤에도 기록은 남는다
+  subject   String
+  body      String
+  channel   String? // 보낸 어댑터(log | ses)
+  attempts  Int       @default(0)
+  lastError String?   @map("last_error")
+  createdAt DateTime  @default(now()) @map("created_at")
+  sentAt    DateTime? @map("sent_at")
+
+  @@index([sentAt, createdAt])
+  @@map("alerts")
+}
+
+/// 오프보딩 요청 (ADR-011, B6): 내보내기(export)와 삭제(delete). 삭제는 사람(운영자)의 승인이 있어야만 실행된다(P2, DB 트리거).
+/// 삭제 증빙은 테넌트가 사라진 뒤에도 남도록 tenant_ref(문자열)·evidence를 이 행에 둔다. 개인정보를 넣지 않는다.
+model DataExport {
+  id            String    @id @default(uuid()) @db.Uuid
+  tenantId      String?   @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid
+  tenantRef     String    @map("tenant_ref") // 테넌트 id 문자열 사본(삭제 뒤에도 증빙에 남음)
+  kind          String // export | delete
+  status        String    @default("requested") // requested | ready | approved | running | completed | failed | cancelled
+  requestedBy   String    @map("requested_by")
+  requestedAt   DateTime  @default(now()) @map("requested_at")
+  noticeDate    DateTime? @map("notice_date") @db.Date // 해지 통보일
+  notBefore     DateTime? @map("not_before") @db.Date // 삭제는 이 날짜(통보 + 30일) 이후에만
+  storagePrefix String?   @map("storage_prefix") // 내보내기 파일 위치(저장소 접두사)
+  manifest      Json? // 내보내기: 파일별 건수·해시
+  confirmedAt   DateTime? @map("confirmed_at") // 고객 수령 확인
+  approvedBy    String?   @map("approved_by")
+  approvedAt    DateTime? @map("approved_at")
+  completedAt   DateTime? @map("completed_at")
+  evidence      Json? // 삭제: 영역별 삭제 건수
+  lastError     String?   @map("last_error")
+
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, kind])
+  @@map("data_exports")
+}

@@ -1,3 +1,4 @@
+import { createAlert } from "../alerts";
 import { ctxSystem, db, runAs } from "../tenancy";
 import { AiLimitError, type AiPurpose, type AiSource } from "./types";
 
@@ -86,7 +87,20 @@ async function crossing(o: { scope: string; period: string; tenantId: string | n
     if (o.before < line && o.after >= line) {
       const targetId = `${o.scope}:${o.tenantId ?? "all"}:${o.period}`;
       const exists = await db.auditEvent.findFirst({ where: { action, targetType: "ai_limit", targetId }, select: { id: true } });
-      if (!exists) await db.auditEvent.create({ data: { tenantId: o.tenantId, action, targetType: "ai_limit", targetId, diff: { scope: o.scope, period: o.period, usedMicroUsd: o.after, limitMicroUsd: o.limit } } });
+      if (!exists) {
+        await db.auditEvent.create({ data: { tenantId: o.tenantId, action, targetType: "ai_limit", targetId, diff: { scope: o.scope, period: o.period, usedMicroUsd: o.after, limitMicroUsd: o.limit } } });
+        // ADR-007: AI 일 상한(전체) 80%·100% 도달만 즉시 알림(P1). 테넌트 월 상한은 일일 요약에 담긴다
+        if (o.scope === "global_day") {
+          const reached = action === "ai.limit_reached";
+          await createAlert({
+            kind: action,
+            severity: "P1",
+            dedupeKey: `${action}:${targetId}`,
+            subject: `[P1] AI 일 상한 ${reached ? "도달" : "80% 도달"} (${o.period})`,
+            body: `전체 AI 사용이 하루 상한의 ${reached ? "100%에 도달해 AI 호출이 멈췄습니다" : "80%에 도달했습니다"}.\n사용 ${(o.after / 1_000_000).toFixed(2)} / 상한 ${(o.limit / 1_000_000).toFixed(2)} USD (KST ${o.period}).\n대응: RUNBOOK RB-6.`,
+          });
+        }
+      }
     }
   }
 }

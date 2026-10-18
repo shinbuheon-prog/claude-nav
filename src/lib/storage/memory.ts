@@ -19,6 +19,9 @@ export function memoryStore(): ObjectStore & { keys(): string[] } {
     async delete(key) {
       m.delete(key);
     },
+    async list(prefix) {
+      return [...m.keys()].filter((k) => k.startsWith(prefix)).sort();
+    },
     keys: () => [...m.keys()],
   };
 }

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { analyticsSecretName } from "../src/lib/analytics/keys";
 import { awsSecrets, fileSecrets, getSecrets, memorySecrets } from "../src/lib/secrets";
-import { ObjectNotFoundError, assetKey, getStore, keyBelongsTo, safeFileName } from "../src/lib/storage";
+import { ObjectNotFoundError, assetKey, deletePrefix, getStore, keyBelongsTo, safeFileName } from "../src/lib/storage";
 import { localStore } from "../src/lib/storage/local";
 import { memoryStore } from "../src/lib/storage/memory";
 import { s3Store } from "../src/lib/storage/s3";
@@ -57,6 +57,15 @@ describe("저장소 어댑터 계약", () => {
     await s.delete(key);
     expect(await s.exists(key)).toBe(false);
     await s.delete(key); // 없는 객체 삭제는 오류가 아니다
+    // list: 접두사 아래의 키만, 정렬해서
+    const a = assetKey(T1, "a1", "1.md"), b = assetKey(T1, "a2", "2.md"), c = assetKey(T2, "a3", "3.md");
+    for (const k of [b, a, c]) await s.put(k, Buffer.from("x"));
+    expect(await s.list(`tenants/${T1}/`)).toEqual([a, b]);
+    expect(await s.list(`tenants/${T2}/`)).toEqual([c]);
+    expect(await s.list(`tenants/33333333-3333-4333-8333-333333333333/`)).toEqual([]);
+    expect(await deletePrefix(s, `tenants/${T1}/`)).toBe(2);
+    expect(await s.list(`tenants/${T1}/`)).toEqual([]);
+    expect(await s.exists(c)).toBe(true); // 다른 테넌트는 그대로
   }
   it("memory", async () => contract(memoryStore()));
   it("local — 지정한 폴더 안에서만 읽고 쓴다", async () => {
@@ -95,6 +104,26 @@ describe("저장소 어댑터 계약", () => {
     expect(await s.exists(key)).toBe(true);
     await s.delete(key);
     expect(await s.exists(key)).toBe(false);
+  });
+  it("deletePrefix는 `tenants/<id>/` 형태의 접두사만 받는다 (잘못된 접두사로 전체를 지우는 사고 방지)", async () => {
+    const s = memoryStore();
+    await s.put(assetKey(T1, "a", "x.md"), Buffer.from("x"));
+    for (const bad of ["", "tenants/", "tenants/abc/", "/", "tenants/../", `tenants/${T1}/../`, "shared/"]) await expect(deletePrefix(s, bad), bad).rejects.toThrow("허용되지 않는 삭제 접두사");
+    expect(s.keys()).toHaveLength(1);
+  });
+  it("s3 — list는 여러 쪽(continuation)을 모두 읽는다", async () => {
+    vi.stubEnv("S3_BUCKET_UPLOADS", "test-bucket");
+    const pages = [{ Contents: [{ Key: "tenants/a/1" }], IsTruncated: true, NextContinuationToken: "t1" }, { Contents: [{ Key: "tenants/a/2" }], IsTruncated: false }];
+    const tokens: (string | undefined)[] = [];
+    const s = s3Store({
+      send: async (c) => {
+        const x = c as { op: string; input: { ContinuationToken?: string } };
+        tokens.push(x.input.ContinuationToken);
+        return pages.shift()!;
+      },
+    });
+    expect(await s.list("tenants/a/")).toEqual(["tenants/a/1", "tenants/a/2"]);
+    expect(tokens).toEqual([undefined, "t1"]);
   });
   it("s3 — 버킷 설정이 없으면 호출하지 않고 오류", async () => {
     vi.stubEnv("S3_BUCKET_UPLOADS", "");

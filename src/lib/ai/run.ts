@@ -1,8 +1,9 @@
+import { log } from "../log";
 import { currentContext } from "../tenancy";
 import { assertWithinLimits, kstDay, recordUsage } from "./meter";
 import { costMicroUsd, loadPrice } from "./pricing";
 import { getAiProvider } from "./provider";
-import { AiUnavailableError, type AiPurpose, type StructuredRequest } from "./types";
+import { AiLimitError, AiUnavailableError, type AiPurpose, type StructuredRequest } from "./types";
 
 /**
  * 모든 AI 호출의 단일 진입점 (ADR-003·010). 제공자 선택 → 한도 검사 → 호출 → 계량.
@@ -16,12 +17,22 @@ export async function callStructured(call: AiCall): Promise<AiCallResult> {
   const provider = getAiProvider();
   if (!provider.available()) throw new AiUnavailableError(`AI 제공자(${provider.name}) 설정이 없습니다.`);
   const tenantId = currentContext().tenantId;
-  await assertWithinLimits(tenantId);
-  const res = await provider.structured(call);
+  try {
+    await assertWithinLimits(tenantId);
+  } catch (e) {
+    if (e instanceof AiLimitError) log.warn("ai.limit", { scope: e.scope, purpose: call.purpose });
+    throw e;
+  }
+  const t0 = Date.now();
+  const res = await provider.structured(call).catch((e) => {
+    log.error("ai.call_failed", { provider: provider.name, purpose: call.purpose, errorName: e instanceof Error ? e.name : "Error", durationMs: Date.now() - t0 });
+    throw e;
+  });
   const model = provider.modelFor(call.tier);
   const price = await loadPrice(model, kstDay());
   const costMicro = costMicroUsd(res.tokensIn, res.tokensOut, price);
   await recordUsage({ tenantId, model, purpose: call.purpose, source: provider.name, tokensIn: res.tokensIn, tokensOut: res.tokensOut, costMicro, basis: price.basis });
+  log.info("ai.call", { provider: provider.name, model, purpose: call.purpose, tokensIn: res.tokensIn, tokensOut: res.tokensOut, costMicroUsd: costMicro, durationMs: Date.now() - t0 });
   return { toolInput: res.toolInput, tokensIn: res.tokensIn, tokensOut: res.tokensOut, usd: costMicro / 1_000_000, model };
 }
 
