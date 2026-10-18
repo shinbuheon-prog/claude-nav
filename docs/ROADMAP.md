@@ -16,7 +16,7 @@
 - [x] **B4 AI 제공자 인터페이스 + 계량**(2026-10-18 완료): `callStructured` 단일 진입점, 어댑터(anthropic·bedrock·fake), `ai_usage_daily`·`model_prices`·`tenant_entitlements`, 전체·테넌트 월 한도와 80%·100% 이벤트, 전역 파일 장부 폐기. **Bedrock 어댑터는 접근 권한 확보 후 실검증(DN-4)** (G9)
 - [x] **B5 저장소·비밀·마스킹 사전 추상화**(2026-10-18 완료): `ObjectStore`(local·s3·memory)·`SecretStore`(file·aws·memory)·`mask_entities`(DB, `/masking`), `ingest.parse` 작업, 운영에서 로컬 어댑터 거부, 로컬 디스크 상태 금지 스캔 테스트. **S3·Secrets Manager 어댑터는 AWS 계정 확보 후 실검증** (G4·G5 코드 측)
 - [x] **B6 관측성·보존**(2026-10-18 완료): 허용 필드 로거·요청 id, `/healthz`·`/readyz`, 알림 발신함·P1·일일 요약, `retention.purge`, 오프보딩(내보내기·사람 승인 삭제·증빙), `OFFICIAL_DOC_ALLOWLIST` 강제 (G6 코드 측). **SES 어댑터·로그 수집·알람은 AWS 계정 후(B7)**
-- [ ] B7 IaC·이미지·파이프라인: Dockerfile(웹·작업자), CDK(staging), 배포 파이프라인(Actions는 2026-11-01 이후) (G7·G8, DN-3)
+- [~] **B7 IaC·이미지·파이프라인**(AWS 없이 되는 부분 2026-10-18 완료): Dockerfile 3종(web·worker·migrate), `npm run deploy:verify`(빈 DB·운영 모드 기동 29항목), `npm run db:dryrun`, 마이그레이션 호환 규칙 검사, CI 파일 갱신(Actions 2026-11-01 이후 첫 실행). **남은 것: CDK 스택(staging)·배포 파이프라인 연결 — DN-3 이후** (G7·G8)
 - [ ] B8 운영 준비: 런북 검증·복구 훈련·법무 문서 검토·부 담당 지정 (G7·G11·G12, DN-1·DN-2)
 - 사람이 정해야 하는 항목: DN-1 법무 검토 경로, DN-2 부 담당자, DN-3 스테이징 AWS 계정·리전, DN-4 Bedrock 접근 권한
 

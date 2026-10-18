@@ -1,0 +1,20 @@
+# 이미지 빌드 컨텍스트에서 뺄 것: 비밀·로컬 상태·산출물·문서
+.git
+.github
+.claude
+.githooks
+node_modules
+.next
+out
+dist
+coverage
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+data
+docs
+*.csv
+*.pptx
+*.pdf
+npm-debug.log*

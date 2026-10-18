@@ -1,0 +1,59 @@
+# 운영 모드 기동 검증용 compose (scripts/deploy/verify-compose.mjs가 쓴다). 개발 환경이 아니다.
+# 이미지를 빌드하고, 빈 DB에 마이그레이션 + 역할 프로비저닝을 하고, NODE_ENV=production 설정으로 웹·작업자를 띄워
+# 운영에서 거부되는 개발용 설정(dev 인증·로컬 저장소·fake AI 등)이 실제로 거부되는지 확인한다.
+# 비밀번호는 실행 때마다 스크립트가 무작위로 만들어 환경 변수로 넣는다(파일에 값이 없다). 리전·계정·키 값은 전부 가짜 자리표시자다.
+name: claude-nav-verify
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://claude_nav_app:${VERIFY_APP_PASSWORD:?}@db:5432/claude_nav?schema=public
+  AWS_REGION: verify-region-1
+  AUTH_PROVIDER: cognito
+  COGNITO_USER_POOL_ID: verify-region-1_Placeholder
+  COGNITO_CLIENT_ID: verify-client-placeholder
+  STORAGE_PROVIDER: s3
+  S3_BUCKET_UPLOADS: verify-placeholder-bucket
+  SECRETS_PROVIDER: aws
+  AI_PROVIDER: bedrock
+  BEDROCK_MODEL_ANSWER: verify-answer-model
+  BEDROCK_MODEL_BULK: verify-bulk-model
+  ALERT_PROVIDER: ses
+  ALERT_RECIPIENTS: verify@example.test
+  SES_FROM: noreply@example.test
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: claude_nav
+      POSTGRES_PASSWORD: ${VERIFY_OWNER_PASSWORD:?}
+      POSTGRES_DB: claude_nav
+    volumes:
+      - ./db-init.sql:/docker-entrypoint-initdb.d/10-extensions.sql:ro
+      - ../prisma/sql:/prisma-sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U claude_nav -d claude_nav"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: { context: .., target: migrate }
+    image: claude-nav-verify-migrate
+    profiles: ["tools"]
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://claude_nav:${VERIFY_OWNER_PASSWORD:?}@db:5432/claude_nav?schema=public
+
+  web:
+    build: { context: .., target: web }
+    image: claude-nav-verify-web
+    depends_on: { db: { condition: service_healthy } }
+    ports: ["127.0.0.1:${VERIFY_WEB_PORT:-13000}:3000"]
+    environment: *app-env
+
+  worker:
+    build: { context: .., target: worker }
+    image: claude-nav-verify-worker
+    depends_on: { db: { condition: service_healthy } }
+    environment: *app-env

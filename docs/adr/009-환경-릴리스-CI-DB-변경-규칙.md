@@ -15,3 +15,8 @@
 
 ## 관련
 - `docs/PRODUCTION_READINESS.md`, `docs/ARCHITECTURE.md`
+
+## 구현 결과 (B7 일부, 2026-10-18)
+- `Dockerfile`(web·worker·migrate), `deploy/compose.verify.yml` + `npm run deploy:verify`, `npm run db:dryrun`, 마이그레이션 호환 규칙, 갱신한 CI 파일. 사용법·검증 항목은 [DEPLOY.md](../DEPLOY.md).
+- 판단: ① 운영 모드 검증의 핵심은 **개발용 설정을 운영에서 거부하는지**를 이미지 수준에서 확인하는 것이다(코드 단위 테스트는 B2~B6에서 했고, 여기서는 실제 컨테이너가 `/readyz` 503으로 트래픽을 막는지 본다). ② 작업자 이미지는 웹 전용 패키지를 빼 1GB로 줄였다 — 작업 코드가 이들을 import하면 이미지 기동 검증이 실패해 알려 준다. ③ 마이그레이션 호환 규칙은 정규식 기반이라 완벽하지 않다(예: 동적 SQL 안의 변경은 못 본다). 의도적 예외는 `-- contract-approved: 이유` 주석으로 남긴다. ④ CI 파일은 Actions 재개(2026-11-01) 전에는 실행해 볼 수 없다 — Trivy 액션 버전은 첫 실행에서 확인해야 한다.
+- **남은 것(DN-3 필요)**: CDK 스택, ECR 푸시·ECS 배포 파이프라인, staging 리허설, 이미지 스캔 결과 운영 기준 정하기.
