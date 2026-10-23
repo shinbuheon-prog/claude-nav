@@ -40,6 +40,8 @@ Last updated: 2026-10-16
 
 - [x] 2026-10-18 **B1 테넌트 컨텍스트 완료(게이트 G3)**: `src/lib/tenancy`(`db`·`runAs`·`defineAction`·`definePage`, 컨텍스트 없으면 오류), 마이그레이션 `b1_tenancy`(26개 테이블 전부 RLS FORCE·정책 104개·판정 함수·`guard_publish`, `usage_rows`·`qa_candidates`·`content_reconfirm`에 `tenant_id`, 세션 테넌트를 기본값으로), 앱 DB 역할 `claude_nav_app`(RLS 비우회·비소유자, `prisma/sql/roles.sql`)과 `npm run db:migrate`(소유자 역할), 호출부 전체 이전(액션 22개·페이지 8개·라이브러리·스크립트), 원시 클라이언트 import ESLint 금지, **자동 교차 테넌트 테스트 17건**(변이 테스트로 검출력 확인), 빈 DB 마이그레이션 드라이런 통과. 부수 변경: `npm run verify` 한 줄 게이트(운영 의존성 audit 0건 — `shadcn`을 devDependencies로 이동, 개발 의존성 high 12건은 보고만), 개발 스크립트 4개를 tsx로 전환, 린트가 `.claude/**` 복사본을 훑던 문제 제외, 재확인 해소 후 캐시 수정. **단위 138·DB 44건 통과.** 남은 갭: `requestContext()`가 아직 세션 없이 운영자를 반환(B2에서 교체, G1) — 그 전에는 서버 배포 금지. 다음: **B2 인증 계층**
 
+- [x] 2026-10-23 사이오닉 STORM 파트너 PoC 분석 → 고도화 방향성 설계(`docs/STORM_DIRECTION.md`): STORM이 주는 것/당사 고유/겹치는 것 대조, 선택지 A·B·C 중 C(답변 엔진 추상화 + 2트랙) 권장, 불변 조건(Gold 주인은 당사 DB·인용 검증은 당사·폴백 없음·DPA 뒤 테넌트별 허용), 미팅 확인 10항목, 결정 질문 Q99~Q107, 작업 S0~S4. ADR-013 제안 작성. 코드 변경 없음, PoC 로그인 안 함
+
 ## 메모
 - **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.
 
@@ -54,6 +56,7 @@ Last updated: 2026-10-16
 - [x] 2026-10-18 B7(AWS 없이 되는 부분): `Dockerfile`(web 520MB·worker 1.0GB·migrate 580MB, 모두 비루트), `.dockerignore`, `next.config`(standalone·poweredByHeader 끔), tsx를 운영 의존성으로, `deploy/compose.verify.yml` + `npm run deploy:verify`(빈 DB 마이그레이션·역할 프로비저닝·운영 설정 기동, 29항목 통과 — 개발용 설정은 /readyz 503으로 거부), `npm run db:dryrun`(임시 DB 전체 적용·RLS 33테이블 132정책·드리프트 없음, 분류 표 변이 확인), `scripts/deploy/lib/migration-rules.mjs`(파괴적 변경 금지·`contract-approved` 예외), CI 파일 갱신(verify·images·scan, **Actions 정지로 미실행**). 테스트 단위 18. 부수: 문서·검증 스크립트의 정규식 이스케이프 오류(`\\b`가 백스페이스로 저장) 수정
 - [ ] **기반 공사 B0~B8**(`docs/ROADMAP.md`, `docs/ARCHITECTURE.md` §8): ~~B0~B6 완료, B7 일부(이미지·CI·드라이런) 완료(2026-10-18)~~ (B2: Cognito 로그인 흐름은 DN-3 이후, B4~B6: Bedrock·S3·Secrets Manager·SES 어댑터 미검증, B7: CDK 스택·배포 파이프라인은 DN-3 이후) → B4 AI 제공자·계량 → B5 저장소·비밀 추상화 → B6 관측성·보존 → B7 IaC·파이프라인 → B8 운영 준비
 - [ ] 사람이 정할 것: DN-1 법무 검토 경로, DN-2 부 담당자, DN-3 스테이징 AWS 계정·리전, DN-4 Bedrock 접근 권한
+- [ ] **STORM 연동 고도화**(`docs/STORM_DIRECTION.md`, Q99~Q107 채택 2026-10-23): S3 고객 화면 → S1 엔진 추상화 → S2 어댑터(미팅 뒤). 미팅 10/26·27 전 PoC 직접 테스트 기록(`docs/ref/storm_poc_test_2026-10.md`)과 질문지 §5
 - [ ] 작업 스케줄러 등록(QUICK_REF의 명령, 사용자 몫) — 등록 전에는 `npm run docs:check`를 수동 실행
 - [ ] F3: 첫 실키 수집 때 검증할 것 — 400 오류 문구(최신 가능일 추출), `amount`·`list_amount` 의미, 사용자 응답에 활동 0 시트 보유자 포함 여부(미사용자 명단), 응답 필드 누락·형식 차이. 파일럿 고객사 Primary owner의 키 발급 필요
 - [ ] F3: CSV 폴백(익명화 샘플 CSV 수령 후), 지출 한도 소진율(Spend Limits API), 기준선 대비 알림, 분석 수집 스케줄러 등록(QUICK_REF, 사용자 몫)

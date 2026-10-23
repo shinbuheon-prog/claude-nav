@@ -25,7 +25,8 @@
 | [DEPLOY.md](DEPLOY.md) | 환경·릴리스 흐름·DB 변경 규칙·롤백·백업 (리전은 계약 시 지정) |
 | [SECURITY_REGION.md](SECURITY_REGION.md) | 보안 질의서 리전·데이터 위치 답변 기준(5층), 금지 표현, 구현 갭 |
 | [TEST.md](TEST.md) | 테스트 전략과 릴리스 게이트(격리 테스트 포함) |
-| [adr/README.md](adr/README.md) | 아키텍처 결정 기록 12건(ADR-001~012) |
+| [adr/README.md](adr/README.md) | 아키텍처 결정 기록 12건(ADR-001~012) + ADR-013(답변 엔진 추상화·STORM 2트랙) |
+| [STORM_DIRECTION.md](STORM_DIRECTION.md) | 사이오닉 STORM 파트너 PoC 이후의 고도화 방향(권장: 답변 엔진 추상화 + 2트랙), 미팅 확인 사항, 결정 Q99~Q107(채택), 작업 목록 S0~S4 (2026-10-23) |
 | [RUNBOOK.md](RUNBOOK.md) | 운영 절차 10종 뼈대(장애·롤백·복구·키 유출·격리 의심·비용 폭주·수집 실패·온보딩·오프보딩) |
 | [SECURITY.md](SECURITY.md) | 보안 설명서 초안(구현됨/계획 구분). 법무·보안 검토 전, 외부 비공개 |
 
@@ -33,7 +34,7 @@
 | 문서 | 설명 |
 |------|------|
 | [DESIGN_REVIEW_2026-10-17.md](DESIGN_REVIEW_2026-10-17.md) | 설계 공백 점검: 보강 후보 12건, 빌려 쓸 형식, 인접 솔루션, 위험. **제안이며 결정 아님** |
-| [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) | 유료 배포·운영 사전 점검: 구현 난점 17·운영 위험 13·사업/법무 위험 8, 배포 게이트 12, 결정 Q87~Q98 기록. 열린 항목 DN-1~4 |
+| [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) | 유료 배포·운영 사전 점검: 구현 난점 17·운영 위험 13·사업/법무 위험 8, 배포 게이트 12, 결정 Q87~Q107 기록. 열린 항목 DN-1~4 |
 
 ## 고객 데모
 | 문서 | 설명 |
