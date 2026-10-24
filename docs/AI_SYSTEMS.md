@@ -17,6 +17,7 @@
 - 임베딩: Bedrock 제공 임베딩 모델(1024차원). 모델 바꾸면 전체 재임베딩이므로 `embedding_model` 열에 기록.
 
 ## F1 문의창구 RAG
+**S1(2026-10-24, ADR-013)**: "검색 → 생성"은 답변 엔진 인터페이스 `src/lib/answer/`(`AnswerEngine { search; generate; sync; purge; ready }`) 뒤에 있고, 테넌트별 `tenant_entitlements.answer.engine`(own 기본 · storm은 S2 어댑터 뒤)으로 고른다. 캐시(엔진 포함 키)·직반환 판정·수화(RLS로 content 다시 읽기)·공통 인용 검증(`groundSentences`, content id 기준)·시효/등급·저장은 `src/lib/ask/ask.ts` 공통이다. 엔진이 없거나 실패하면 다른 엔진으로 넘어가지 않고 캐시·"확인 필요"(`engine_unavailable`)로만 답한다. 아래 1~4는 own 어댑터 기준.
 1. 질문 수신 → 테넌트 FAQ 전문검색. 유사도 임계값 넘으면 FAQ를 그대로 반환(출처 = FAQ ID).
 2. 아니면 후보 검색: 공용 contents + 자기 테넌트 contents에서 후보 20 → 컨텍스트 8. **현재 구현은 어휘 검색(`pg_trgm` 제목 유사도 + 토큰 일치 + 최신성)이며**, 벡터 검색(official_docs 포함)은 골든 세트로 재현율을 측정한 뒤 도입 여부를 정한다(ADR-003).
 3. 생성 프롬프트에 규칙 명시: 인용 번호 [1]~[n]을 문장마다 붙인다. 근거가 없으면 "확인이 필요합니다"로 끝내고 `needs_review`로 저장.
@@ -36,7 +37,7 @@
 - 변경 감지는 content_hash. 바뀐 문서를 인용한 공용 FAQ에 "재확인 필요" 표시.
 
 ## 평가
-- 골든 세트: 리가켐바이오 FAQ 15문항 + 당사 영업이 뽑은 30문항. 정답·필수 출처 포함.
+- 골든 세트: 파일럿 고객사 FAQ 15문항 + 당사 영업이 뽑은 30문항(R1-7, 76문항 승인 뒤). 정답·필수 출처 포함. **지금은 하네스 `npm run golden`이 가짜 FAQ 10문항(`docs/golden/`)으로 엔진별 출처 누락·기대 적중·지연·비용을 실측하고, 사람 판정은 CSV로 합친다(Q116·Q117).** 리팩터 전후 잠금 비교(Q118)는 2026-10-24 10/10 동일.
 - 릴리스마다 출처 누락률, 정확도, needs_review 비율을 기록(`docs/TEST.md`).
 
 ## Related Docs

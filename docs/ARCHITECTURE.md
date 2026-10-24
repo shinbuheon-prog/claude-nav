@@ -133,6 +133,12 @@
 - 운영자 콘솔 홈에 제공자·모델·오늘 전체·이번 달 테넌트별 비용과 월 상한(80% 넘으면 빨강)을 보인다. 테넌트별 원가·마진 화면(`/ops/cost`)은 BILLING 단계.
 - 임베딩은 골든 세트로 어휘 검색 재현율을 측정한 뒤 도입 여부를 결정한다(미도입). 모델 교체 시 골든 세트 회귀 평가.
 
+## 6-1. 답변 엔진 (S1, ADR-013)
+- `src/lib/answer/`: `types.ts`(인터페이스·Hit·Generated·EngineUnavailableError), `own.ts`(현재 pg_trgm 검색 + Sonnet 생성을 감쌈, 번호→content id 변환), `fake.ts`(시험용, 운영 거부), `registry.ts`(`answer.engine` 읽기·`engineFor`·`setTenantEngine` 감사 기록), `validate.ts`(공통 인용 검증기·캐시 키).
+- 공통 파사드 `src/lib/ask/ask.ts`: 엔진 선택 → 캐시(키에 엔진 포함) → `search` → **수화**(`retrieveByIds`, 현재 RLS 컨텍스트로 다시 읽어 남의 테넌트 id는 버림) → 직반환 → `generate` → `groundSentences` → 저장(`inquiries.engine`).
+- 폴백 없음(Q112): 설정된 엔진을 쓸 수 없으면 `engine_unavailable`로 "확인 필요", 감사 `inquiry.engine_unavailable`, 일일 요약에 건수. storm 어댑터·`storm.sync`/`storm.purge` 작업은 S2.
+- 운영자 설정 `/tenants`(엔진·AI 월 상한, 승인 행위 → `audit_events(tenant.entitlement)`). 골든 하네스 `npm run golden`(docs/golden/README.md).
+
 ## 7. 설정 계층
 | 층 | 예 | 위치 |
 |---|---|---|

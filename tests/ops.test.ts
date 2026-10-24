@@ -209,7 +209,7 @@ describe("알림 어댑터·일일 요약 (ADR-007)", () => {
     vi.stubEnv("SES_FROM", "");
     await expect(n.send({ subject: "S", body: "B", severity: "P3", kind: "k" }, ["a@x.test"])).rejects.toThrow("SES_FROM");
   });
-  const facts = (over: Partial<DailyFacts> = {}): DailyFacts => ({ day: "2026-10-18", failedJobs: {}, stalledJobs: 0, reconfirmPending: 0, reconfirmOldestDays: null, unsentAlerts: 0, aiTodayMicro: 1_500_000, aiDayLimitMicro: 5_000_000, aiNearLimitTenants: 0, lastPurge: null, ...over });
+  const facts = (over: Partial<DailyFacts> = {}): DailyFacts => ({ day: "2026-10-18", failedJobs: {}, stalledJobs: 0, reconfirmPending: 0, reconfirmOldestDays: null, unsentAlerts: 0, engineUnavailable: 0, aiTodayMicro: 1_500_000, aiDayLimitMicro: 5_000_000, aiNearLimitTenants: 0, lastPurge: null, ...over });
   it("일일 요약: 문제가 없으면 '확인 필요'가 없고, 있으면 건수가 제목에 들어간다", () => {
     const quiet = renderDailySummary(facts());
     expect(quiet.attention).toBe(0);

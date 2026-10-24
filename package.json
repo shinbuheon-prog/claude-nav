@@ -17,6 +17,7 @@
     "seed:usage-demo": "tsx scripts/dev/seed-usage-demo.mts",
     "seed:docs-demo": "tsx scripts/dev/seed-docs-demo.mts",
     "demo:capture": "tsx scripts/demo/capture.mts",
+    "golden": "tsx scripts/golden/run.mts",
     "db:migrate": "node --env-file=.env scripts/db/migrate.mjs",
     "db:dryrun": "node --env-file=.env scripts/deploy/migrate-dryrun.mjs",
     "typecheck": "tsc --noEmit",

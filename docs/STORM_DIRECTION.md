@@ -140,12 +140,12 @@ C를 고르면 지켜야 할 불변 조건:
 - [ ] S0-3 미팅 질문지(§5) 확정, 당사 설계안 덱 p3·p18에 "답변 엔진 선택" 문구 추가(Ver. 0.3)
 - [ ] S0-4 사이오닉 PoC 화면에서 가져올 UI 패턴 3개를 DESIGN.md에 메모
 
-### S1 — 엔진 추상화 (미팅 결과와 무관하게 진행 가능)
-- [ ] S1-1 ADR-013 채택 → `src/lib/answer/` 신설: `AnswerEngine { name; sync(changes); ask(q, ctx); purge(tenant) }`, 공통 후처리(캐시·인용 검증·시효·등급·계량)는 `ask.ts`에 남김
-- [ ] S1-2 `own` 어댑터 = 현재 검색·생성 코드 이동(동작 동일, 기존 테스트 그대로 통과)
-- [ ] S1-3 entitlement `answer.engine`(기본 own), 운영자 화면에서 테넌트별 설정·표시
-- [ ] S1-4 `fake` 어댑터 + 계약 테스트(출처 되매핑·전부 버려지면 "확인 필요"·폴백 없음·계량 source 기록)
-- [ ] S1-5 골든 세트 비교 하네스 `npm run golden -- --engine own|storm`(출처 누락·사람 판정 입력·지연·비용 표)
+### S1 — 엔진 추상화 (2026-10-24 완료, 결정 Q108~Q118은 PRODUCTION_READINESS §4. 잠금 비교 10/10 동일, 계약 테스트 12건)
+- [x] S1-1 ADR-013 채택 → `src/lib/answer/` 신설: `AnswerEngine { name; sync(changes); ask(q, ctx); purge(tenant) }`, 공통 후처리(캐시·인용 검증·시효·등급·계량)는 `ask.ts`에 남김
+- [x] S1-2 `own` 어댑터 = 현재 검색·생성 코드 이동(동작 동일, 기존 테스트 그대로 통과)
+- [x] S1-3 entitlement `answer.engine`(기본 own), 운영자 화면에서 테넌트별 설정·표시
+- [x] S1-4 `fake` 어댑터 + 계약 테스트(출처 되매핑·전부 버려지면 "확인 필요"·폴백 없음·계량 source 기록)
+- [x] S1-5 골든 세트 비교 하네스 `npm run golden -- --engine own|storm`(출처 누락·사람 판정 입력·지연·비용 표)
 
 ### S2 — STORM 어댑터 (Q102·Q104 사실 확인 뒤)
 - [ ] S2-1 STORM API 클라이언트(인증·속도 제한·재시도·허용 호스트), 비밀 `storm/<테넌트 id>`

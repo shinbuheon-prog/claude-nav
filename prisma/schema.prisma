@@ -351,6 +351,7 @@ model Inquiry {
   answerMd    String?       @map("answer_md")
   citations   Json? // [{n, contentId, title, filename, pageNo, validFrom, officialRefs:[{code,title,url}]}]
   stage       String? // F1-21: faq_direct | generated | cached | unanswerable | error
+  engine      String        @default("own") // S1: 답한 답변 엔진(own | storm | fake). 캐시 재사용도 그 엔진 이름
   candidates  Json? // F1-27: 후보 20건 [{contentId, title, score, simTitle, tokenRatio}]
   tokensIn    Int?          @map("tokens_in")
   tokensOut   Int?          @map("tokens_out")
@@ -613,7 +614,8 @@ model ModelPrice {
 model TenantEntitlement {
   tenantId  String   @map("tenant_id") @db.Uuid
   key       String
-  valueInt  BigInt   @map("value_int")
+  valueInt  BigInt?  @map("value_int") // 숫자 값(예: ai.monthly_limit_micro_usd)
+  valueText String?  @map("value_text") // 문자열 값(예: answer.engine = own | storm) — S1, Q111
   note      String?
   updatedAt DateTime @default(now()) @map("updated_at")
 

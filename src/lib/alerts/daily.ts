@@ -18,6 +18,8 @@ export type DailyFacts = {
   reconfirmPending: number;
   reconfirmOldestDays: number | null;
   unsentAlerts: number;
+  /** Q112: 설정된 답변 엔진을 쓸 수 없어 "확인 필요"로만 답한 문의(최근 24시간) */
+  engineUnavailable: number;
   aiTodayMicro: number;
   aiDayLimitMicro: number;
   aiNearLimitTenants: number;
@@ -31,6 +33,7 @@ export async function collectDailyFacts(now = new Date()): Promise<DailyFacts> {
   const reconfirmPending = await pendingReconfirmCount();
   const oldest = await db.contentReconfirm.findFirst({ where: { status: "pending" }, orderBy: { createdAt: "asc" }, select: { createdAt: true } });
   const unsent = await db.alert.count({ where: { sentAt: null } });
+  const engineUnavailable = await db.auditEvent.count({ where: { action: "inquiry.engine_unavailable", at: { gte: since } } });
   const ai = await usageSummary(now);
   const purge = await db.auditEvent.findFirst({ where: { action: "retention.purge" }, orderBy: { at: "desc" } });
   return {
@@ -40,6 +43,7 @@ export async function collectDailyFacts(now = new Date()): Promise<DailyFacts> {
     reconfirmPending,
     reconfirmOldestDays: oldest ? Math.floor((now.getTime() - oldest.createdAt.getTime()) / 86_400_000) : null,
     unsentAlerts: unsent,
+    engineUnavailable,
     aiTodayMicro: ai.today.micro,
     aiDayLimitMicro: ai.today.limitMicro,
     aiNearLimitTenants: ai.tenants.filter((t) => t.limitMicro && t.micro >= t.limitMicro * 0.8).length,
@@ -49,7 +53,7 @@ export async function collectDailyFacts(now = new Date()): Promise<DailyFacts> {
 
 export function renderDailySummary(f: DailyFacts): { subject: string; body: string; attention: number } {
   const failedTotal = Object.values(f.failedJobs).reduce((a, b) => a + b, 0);
-  const attention = failedTotal + (f.stalledJobs > 0 ? 1 : 0) + (f.reconfirmOldestDays !== null && f.reconfirmOldestDays > 3 ? 1 : 0) + (f.aiNearLimitTenants > 0 ? 1 : 0) + (f.unsentAlerts > 0 ? 1 : 0);
+  const attention = failedTotal + (f.stalledJobs > 0 ? 1 : 0) + (f.reconfirmOldestDays !== null && f.reconfirmOldestDays > 3 ? 1 : 0) + (f.aiNearLimitTenants > 0 ? 1 : 0) + (f.unsentAlerts > 0 ? 1 : 0) + (f.engineUnavailable > 0 ? 1 : 0);
   const lines = [
     `claude-nav 일일 요약 (${f.day} KST)`,
     "",
@@ -58,6 +62,7 @@ export function renderDailySummary(f: DailyFacts): { subject: string; body: stri
     `■ 재확인 대기 FAQ: ${f.reconfirmPending}건${f.reconfirmOldestDays !== null ? ` (가장 오래된 것 ${f.reconfirmOldestDays}일)` : ""}${f.reconfirmOldestDays !== null && f.reconfirmOldestDays > 3 ? " — 3영업일 적체 기준을 넘었습니다(RB-8)" : ""}`,
     `■ AI 사용: 오늘 ${usd(f.aiTodayMicro)} / 일 상한 ${usd(f.aiDayLimitMicro)}, 월 상한 80% 이상 테넌트 ${f.aiNearLimitTenants}곳`,
     `■ 보내지 못한 알림: ${f.unsentAlerts}건`,
+    `■ 답변 엔진을 쓸 수 없어 "확인 필요"로만 답한 문의(최근 24시간): ${f.engineUnavailable}건${f.engineUnavailable ? " — 테넌트의 answer.engine 설정을 확인하세요(/tenants)" : ""}`,
     `■ 마지막 보존 소거: ${f.lastPurge ? f.lastPurge.at.slice(0, 10) : "아직 없음"}`,
     "",
     "상세는 운영자 콘솔과 RUNBOOK.md를 보세요.",

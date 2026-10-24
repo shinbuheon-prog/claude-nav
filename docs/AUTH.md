@@ -45,6 +45,7 @@
 | 사용자 초대·역할 변경 | | ✓ | ✓ |
 | 고객사(사내) FAQ 작성·게시 (`/app/admin`, `tenantFaqAction`) | | ✓ | ✓(미리보기 — 테넌트가 없어 게시는 거부) |
 | 담당자 확인 대기 질문 응답·폐기 (`/app/admin`) | | ✓ | ✓ |
+| 테넌트 설정 — 답변 엔진·AI 월 상한 (`/tenants`, `setTenantEngineAction`·`setTenantAiLimitAction`) | | | ✓ |
 | 문의창구·확정 FAQ (`/app`·`/app/faq`) | ✓ | ✓ | ✓(공용만) |
 | 공용 콘텐츠 검수·승격 | | | ✓ |
 | 재확인 해소·개정(공용 FAQ) | | | ✓ |
@@ -55,7 +56,7 @@
 ## v2 SSO
 - Cognito에 테넌트별 SAML/OIDC IdP(Okta, Entra ID, Google Workspace). 이메일 도메인으로 IdP를 고르고 JIT 프로비저닝으로 첫 로그인에 member를 만든다.
 
-## 테스트 (`tests/auth.test.ts`, 28건 + 역할 표에 고객 화면 3개·액션 2개)
+## 테스트 (`tests/auth.test.ts`, 28건 + 역할 표에 고객 화면 3개·액션 2개 + S1 `/tenants`·액션 2개)
 - 게이트 검사(G1): `"use server"` 파일의 export가 전부 래퍼 상수인지, 모든 `page.tsx`가 `definePage`인지, `route.ts`가 없는지 소스를 스캔. 변이 검증: 페이지에서 래퍼를 빼면 실패함을 확인했다.
 - 역할 검사: 등록된 액션 24개·페이지 9개의 역할이 테스트 안의 역할 표와 정확히 일치해야 통과(역할을 바꾸면 표·`API.md`도 같이 바꾼다). 실제 액션 호출로 세션 없음→로그인, 임직원·고객 관리자→거부도 확인.
 - 공급자 검사: 서명 위조·만료·운영 거부(dev), 잘못된 키·발급자·대상·만료·`token_use`·역할 누락·`alg=none`(Cognito).

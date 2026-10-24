@@ -36,11 +36,13 @@ export type LogFields = Partial<{
   code: string;
   kind: string;
   severity: string;
+  /** 답변 엔진 이름(own | storm | fake) — S1 */
+  engine: string;
 }>;
 
 export const ALLOWED_FIELDS: ReadonlySet<string> = new Set([
   "entry", "route", "role", "status", "ok", "durationMs", "jobType", "jobId", "attempt", "maxAttempts", "retry", "count", "pages", "errorName",
-  "provider", "model", "purpose", "tokensIn", "tokensOut", "costMicroUsd", "scope", "check", "host", "code", "kind", "severity",
+  "provider", "model", "purpose", "tokensIn", "tokensOut", "costMicroUsd", "scope", "check", "host", "code", "kind", "severity", "engine",
 ]);
 
 type Level = "debug" | "info" | "warn" | "error";

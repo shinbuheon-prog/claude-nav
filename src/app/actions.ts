@@ -9,6 +9,7 @@ import { importQa76, registerUpload, uploadMaxBytes } from "@/lib/ingest/ingest"
 import { addEntity, retireEntity } from "@/lib/mask/entities";
 import { approveDeletion, cancelOffboarding, confirmExport, startOffboarding } from "@/lib/offboarding/flow";
 import { publishTenantFaq } from "@/lib/tenant/faq";
+import { setTenantEngine, setTenantMonthlyLimitUsd } from "@/lib/tenant/settings";
 import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
@@ -359,6 +360,34 @@ export const retireMaskEntityAction = act("retireMaskEntityAction", ROLES.operat
 // 삭제 승인은 사람(운영자 세션)만 — DB 트리거가 시스템 작업·고객 역할의 승인을 막는다(P2).
 
 const flow = (r: { ok: boolean; message: string }): ActionResult => ({ ok: r.ok, message: r.message });
+
+/** S1-3 (Q113): 테넌트의 답변 엔진 변경 — 운영자 승인 행위. 감사 기록은 setTenantEngine이 남긴다. */
+export const setTenantEngineAction = act("setTenantEngineAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  try {
+    const tenantId = String(form.get("tenantId") ?? "");
+    const engine = String(form.get("engine") ?? "");
+    if (!tenantId) return { ok: false, message: "테넌트가 없습니다." };
+    await setTenantEngine(tenantId, engine, "operator");
+    revalidatePath("/tenants");
+    return { ok: true, message: `답변 엔진을 ${engine}(으)로 바꿨습니다. 이전 엔진의 캐시는 쓰지 않습니다.` };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+/** S1-3: 테넌트 AI 월 상한 변경(ADR-010: 증액은 운영자 승인 행위). */
+export const setTenantAiLimitAction = act("setTenantAiLimitAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  try {
+    const tenantId = String(form.get("tenantId") ?? "");
+    const usd = Number(form.get("usd") ?? NaN);
+    if (!tenantId) return { ok: false, message: "테넌트가 없습니다." };
+    await setTenantMonthlyLimitUsd(tenantId, usd, "operator");
+    revalidatePath("/tenants");
+    return { ok: true, message: `AI 월 상한을 $${usd.toFixed(2)}로 바꿨습니다.` };
+  } catch (e) {
+    return fail(e);
+  }
+});
 
 export const startOffboardingAction = act("startOffboardingAction", ROLES.operator, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
   try {

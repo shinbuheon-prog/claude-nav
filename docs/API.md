@@ -35,6 +35,7 @@
 | 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |
 | 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 `docs.check` 작업 등록(B3) |
 | 사용량 | `createTenantAction`, `registerKeyAction`, `revokeKeyAction`, `collectNowAction`, `setGroupNameAction` | cm_operator | `collectNowAction`은 `analytics.collect` 작업 등록(B3) |
+| 테넌트 설정 | `setTenantEngineAction`, `setTenantAiLimitAction` | cm_operator | S1(Q113): 답변 엔진(own·storm·시험용 fake)과 AI 월 상한. 승인 행위라 `audit_events(tenant.entitlement)`에 전·후 값 기록. 화면 `/tenants` |
 
 형태: `act(name, ROLES.x, handler)`(= `defineAction`)가 세션 검사 → 역할 검사 → `runAs(세션 컨텍스트)`를 한 번에 거친다. 입력 검증·감사 기록은 각 핸들러가 한다. 게이트가 없는 export는 테스트가 실패시킨다.
 

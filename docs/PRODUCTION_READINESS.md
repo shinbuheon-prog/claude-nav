@@ -61,6 +61,17 @@
 | Q105 | STORM 켜는 기준 | **채택**: 골든 세트 비교에서 출처 누락 0건·오답 ≤ own, 지연·비용 기록 후 테넌트 단위로(P5) |
 | Q106 | 순서 | **채택**: S3 고객 화면(임직원·관리자) 먼저, S1 엔진 추상화 병행, S2 STORM 어댑터는 미팅 사실 확인 뒤 |
 | Q107 | 일본 대응 | **채택**: 고객 화면에 i18n 기반(문자열 분리, ko 기본·ja 자리)만 깔고, 일본어 번역은 일본 파일럿 확정 뒤 |
+| Q108 | S1 엔진 인터페이스 경계 | **채택(2026-10-24)**: `AnswerEngine { name; search(q, ctx) → Hit[]; generate(q, hits, ctx) → Generated; sync(changes); purge(tenant) }`. 캐시·직반환 판정·인용 검증·시효/등급·저장은 공통 파사드 `ask()`에 남긴다. storm 어댑터는 `search`에서 한 번 호출해 출처와 답을 함께 받아 두고 `generate`에서 재호출하지 않는다 |
+| Q109 | Hit 수화 | **채택**: Hit는 `{contentId, score, signals?}`뿐. 본문·등급·시효·플랜·재확인 상태는 공통 층이 현재 RLS 컨텍스트로 `contents`에서 다시 읽는다. 보이지 않는 id는 버리고 건수를 `reason`에 남긴다 |
+| Q110 | 생성 인용 단위 | **채택**: 엔진 경계는 `cites: contentId[]`. 공통 검증기는 수화 집합 밖 id가 섞인 문장을 통째로 버리고, 남는 문장이 없으면 "확인 필요". own은 번호→contentId 변환을 어댑터 안에서 하고 기존 `validateCitations` 유지. 화면은 번호 표기 |
+| Q111 | entitlement 저장 | **채택**: `tenant_entitlements.value_text` 추가(`value_int` NULL 허용), 키 `answer.engine` 값 `own|storm`, 없으면 own. `inquiries.engine text NOT NULL DEFAULT 'own'` 추가 |
+| Q112 | 미구현·실패 엔진 | **채택**: own으로 넘어가지 않는다. 캐시·"확인 필요"(reason `engine_unavailable`)만 동작, 알 수 없는 값도 같은 취급, 일일 요약에 건수 |
+| Q113 | 운영자 설정 화면 | **채택**: 운영자 `/tenants` — 테넌트 목록, `answer.engine` 선택, AI 월 상한 조회·수정. `defineAction(ROLES.operator)` + `audit_events(tenant.entitlement)`. 고객 화면에 엔진 미노출 |
+| Q114 | 캐시 키 | **채택**: 캐시 키에 엔진 이름 포함 → 엔진 전환 시 옛 답 무효 |
+| Q115 | fake 엔진·계약 테스트 | **채택**: 시나리오 주입형 `fake` 어댑터(운영 빌드 거부). own·fake에 같은 시나리오 5종(미수화 인용→확인 필요, 타 테넌트 id 제거, 엔진 예외→error·폴백 없음, `inquiries.engine`·계량 source, 직반환 규칙 동일) |
+| Q116 | 골든 세트 파일 | **채택**: `docs/golden/questions.jsonl` `{id, question, plan?, category, expect:{contentTitles?, officialRefs?, unanswerable?}, note}`. 기대 출처는 제목 기준, 고객명 금지. 시연 테넌트 10문항으로 시작, 76문항 승인 뒤 54문항(R1-7). 사람 판정은 결과 CSV `verdict` 열 → `--score` |
+| Q117 | 골든 하네스 | **채택**: `npm run golden -- --engine own --tenant <이름> [--limit N]` → `docs/golden/runs/<날짜>_<engine>.json/.md`(문항별 stage·인용·기대 적중·지연·토큰·비용, 집계). `--compare A B`가 Q105 기준 판정. 이름이 `골든 세트`로 시작하는 테넌트에서만 실행, 끝나면 그 테넌트 inquiries 삭제. 운영 빌드 거부 |
+| Q118 | 동작 동일성 증명 | **채택**: 리팩터 전 own 10문항 실행 결과(stage·인용 contentId 집합)를 저장해 리팩터 뒤 같은 입력과 비교. 전부 동일이 통과 조건, PROGRESS에 기록 |
 | O2 | **공식 문서 변경이 검수 업무를 폭발시킨다** | 25건을 매일 감시, 한 문서가 FAQ 수십 건을 재확인 대기로 만듦 | 담당자가 못 따라가 "재확인 필요"가 쌓이면 신뢰 표시가 무의미 | 변경 영향도 분류(숫자·정책 변경 우선), 재확인 대기 SLA와 적체 알림, 일괄 해소 UI(구현됨), AI diff 요약(크레딧 후) | 높음 | — |
 | O3 | **AI 비용 폭주** | 상한은 전역 일 $5 하나, 테넌트 구분 없음 | 한 고객·한 버그가 월 비용을 날림 | 테넌트·전체 상한, 질문당 토큰 상한(구현됨), 캐시(구현됨), 상한 임박 알림, 상한 도달 시 직반환만 동작 | 높음 | Q96 |
 | O4 | **모델·API 수명** | 모델 ID는 환경 변수, 단가는 코드 상수(`PRICE`)·추정 포함 | 모델 폐기·단가 변경 시 답변 중단·원가 오산 | 모델 ID·단가를 설정 테이블로, 폐기 공지 구독, 모델 교체 시 골든 세트 회귀 평가 | 중간 | — |

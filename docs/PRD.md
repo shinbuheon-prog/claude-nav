@@ -55,6 +55,7 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 | F1-35 | 사람 판정 | inquiries.verdict(correct/incorrect/hold) + verdictNote, 판정자 cm_operator, 번복 이력은 audit_events | P3 |
 | F1-36 | 단가 변경일 | 환경 변수 PRICE_CHANGE_DATE=2026-09-16 | 코드 수정 없이 변경 |
 | F1-37 | 크레딧 없는 동안 | 직반환 경로·인용 검증기를 Vitest로 모의 테스트. 실제 Sonnet 호출은 충전 후 골든 세트 10문항 | |
+| F1-38 | 답변 엔진 추상화 (S1, 2026-10-24) | 검색·생성을 `AnswerEngine`(search·generate·sync·purge) 뒤로 옮기고 테넌트별 `answer.engine`(own 기본)으로 고른다. 캐시(엔진 포함 키)·직반환·인용 검증(contentId 기준)·시효·등급·저장은 공통. 폴백 없음. 결정 Q108~Q118은 PRODUCTION_READINESS §4, 구조는 ADR-013 | 골든 하네스 `npm run golden` |
 
 **A 묶음 보강 결정: 설계 점검 #1~#4 (grill-spec 라운드 1, 2026-10-17 확정)** — 근거와 대안은 [DESIGN_REVIEW_2026-10-17.md](DESIGN_REVIEW_2026-10-17.md)
 | # | 결정 | 선택 | 이유 |

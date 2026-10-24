@@ -23,7 +23,7 @@
 ## STORM 연동 고도화 (2026-10-23 제안, 결정 대기 Q99~Q107) — [STORM_DIRECTION.md](STORM_DIRECTION.md)
 사이오닉AI가 당사 설계안으로 STORM 위에 파트너 PoC를 만들었다. 권장 방향은 **답변 엔진 추상화 + 2트랙(own·storm, 테넌트별 선택)**이며, 당사 고유 영역(사람 승인·공식 문서 감시·Analytics·과금)은 그대로 둔다.
 - [ ] S0 미팅 전(10/26·27): 결정 Q99~Q107, PoC 직접 테스트 기록, 미팅 질문지 10항목
-- [ ] S1 엔진 추상화: `src/lib/answer/`·`own` 어댑터·entitlement `answer.engine`·fake 계약 테스트·골든 세트 비교 하네스 (미팅과 무관하게 가능)
+- [x] S1 엔진 추상화 — 2026-10-24 완료: `src/lib/answer/`(types·own·fake·registry·validate), `ask.ts` 공통 파사드(캐시 키에 엔진, 수화, 공통 검증기), `inquiries.engine`·`tenant_entitlements.value_text`, 운영자 `/tenants`, 계약 테스트 12건, 골든 하네스 `npm run golden`(잠금 비교 10/10 동일). storm 어댑터는 S2
 - [ ] S2 STORM 어댑터: API 클라이언트·`storm.sync`/`storm.purge`·되매핑 검증·계량·보안 문서 (Q102·Q104 사실 확인 뒤)
 - [x] S3 고객 화면(임직원·관리자) + i18n 기반 — 2026-10-23 완료(`/app`·`/app/faq`·`/app/admin`, 사내 FAQ 게시, 역할별 진입, ko 사전·ja 자리). 덱 반영은 다음 덱 갱신 때
 - [ ] S4 사업·법무: 가격·OEM, DPA 하위처리자, 공동 파일럿, PoC 화면 코드 소유권

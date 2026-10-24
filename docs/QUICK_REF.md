@@ -24,6 +24,7 @@ npm run analytics:collect         # 키가 등록된 테넌트의 Analytics 수�
 npm run seed:usage-demo           # 시연용 가상 데이터를 전용 테넌트에 넣음(모의 응답을 실제 파이프라인에 통과). -- --clean으로 삭제
 npm run seed:docs-demo            # "공식 문서 변경 → 재확인" 시연 샘플(FAQ 2건, 전부 "(시연용 샘플)"). -- --clean으로 삭제
 npm run demo:capture              # 데모 화면 캡처(개발 서버 필요). 가상 데이터를 넣고 docs/demo/img에 찍은 뒤 지움. -- --keep이면 안 지움
+npm run golden                    # 골든 세트 하네스(S1-5): 전용 테넌트에 가짜 FAQ 10건을 심고 엔진별 결과를 docs/golden/runs/에 저장. -- --engine storm · --score · --compare A B
 node docs/demo/make_customer_deck.js   # 고객 소개 덱 빌드 (status.json 기준). 절차는 docs/DEMO.md
 ```
 
@@ -64,6 +65,8 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 | `review/approval.ts` | 승인·반려·병합·일괄 승인 (Silver → Gold), 비슷한 Q&A 조회 | 검수 큐 |
 | `inquiry/resolve.ts` | 미해결 질문 해소 3종, 사람 판정 | 미해결 질문, 문의 테스트 |
 | `ask/*` | F1 문의창구: 정규화, 검색, 생성, 인용 검증, 공식 근거 연결 | 문의 테스트 |
+| `answer/*` | S1 답변 엔진: 인터페이스(types), own·fake 어댑터, 테넌트별 선택(registry, `answer.engine`), 공통 인용 검증·캐시 키(validate). storm은 S2 | 문의·테넌트 설정 |
+| `tenant/settings.ts` | 운영자 테넌트 설정(엔진·AI 월 상한) 읽기·쓰기, 감사 기록 | /tenants |
 | `review/meta.ts` | FAQ 메타(문서 유형·대상·적용 플랜) 제안 규칙·검증, 질문자 플랜 안내·가중. 의존성 없음 | 승인, 문의, 백필 |
 | `trust.ts` | 권위 등급 A/B/C, 신선도 3단계·검토 기한, 직반환·충돌 판정. 순수 함수 | 문의, FAQ 화면, 대시보드 |
 | `docs/diff.ts` · `docs/fetch.ts` · `docs/check.ts` | 공식 문서 수집(.md/HTML)·해시·줄 diff·숫자 변경 강조, 기준선·변경 이벤트·재확인 행 생성, llms.txt 신규 후보 | `npm run docs:check`, 자산 화면 |

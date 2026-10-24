@@ -20,6 +20,7 @@ const NAV = [
   ["/usage", "사용량 (F3)"],
   ["/masking", "마스킹 사전"],
   ["/offboarding", "오프보딩"],
+  ["/tenants", "테넌트 설정"],
   ["/app", "고객 화면"],
 ] as const;
 

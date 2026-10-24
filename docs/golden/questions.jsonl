@@ -1,0 +1,10 @@
+{"id": "G01", "question": "관리자가 조직 전체의 외부 공유 기능을 끌 수 있나요?", "category": "기능", "expect": {"contentTitles": ["(골든) 관리자가 조직 전체의 외부 공유 기능을 끌 수 있나요?"]}, "note": "제목 그대로 — 직반환 기대"}
+{"id": "G02", "question": "사용자 초대는 누가 할 수 있나요?", "category": "시트", "expect": {"contentTitles": ["(골든) 사용자 초대는 누가 할 수 있나요?"]}, "note": "제목 그대로"}
+{"id": "G03", "question": "감사 로그 내보내기는 어디서 하나요?", "category": "보안", "expect": {"contentTitles": ["(골든) 감사 로그는 어디에서 내보내나요?"]}, "note": "어순 바꾼 질문"}
+{"id": "G04", "question": "시트 수를 줄이면 요금은 언제 바뀌나요?", "category": "과금", "plan": "enterprise", "expect": {"contentTitles": ["(골든) 시트를 줄이면 요금은 언제부터 바뀌나요?"]}, "note": "단가 변경일 이전 시효 → 재확인 문구 기대"}
+{"id": "G05", "question": "퇴사한 직원의 계정은 어떻게 정리하나요?", "category": "시트", "expect": {"contentTitles": ["(골든) 퇴사자 계정은 어떻게 정리하나요?"]}, "note": "표현 바꾼 질문"}
+{"id": "G06", "question": "프로젝트에 올린 파일은 누가 볼 수 있나요?", "category": "기능", "expect": {"contentTitles": ["(골든) 프로젝트 안의 파일은 누구에게 보이나요?"]}, "note": "표현 바꾼 질문"}
+{"id": "G07", "question": "보존 기간 설정은 어떻게 하나요?", "category": "보안", "expect": {"contentTitles": ["(골든) 데이터 보존 기간은 어떻게 정하나요?"]}, "note": "짧은 질문"}
+{"id": "G08", "question": "SSO를 켜면 비밀번호 로그인은요?", "category": "보안", "expect": {"contentTitles": ["(골든) SSO를 켜면 기존 비밀번호 로그인은 어떻게 되나요?"]}, "note": "구어체"}
+{"id": "G09", "question": "모바일 앱에서도 같은 조직 계정으로 쓸 수 있나요?", "category": "기능", "expect": {"unanswerable": true}, "note": "픽스처에 없는 사실 — 확인 필요 기대"}
+{"id": "G10", "question": "한도에 닿으면 무슨 일이 생기나요?", "category": "과금", "expect": {"contentTitles": ["(골든) 월 사용 한도에 닿으면 어떻게 되나요?"]}, "note": "짧은 질문"}
