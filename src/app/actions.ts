@@ -16,6 +16,7 @@ import { ask, type AskResult } from "@/lib/ask/ask";
 import { importOfficialIndex } from "@/lib/ask/official";
 import { LOCAL_INGEST_DENIED, localPathIngestEnabled } from "@/lib/ingest/local";
 import { ignoreCandidate } from "@/lib/docs/check";
+import { adoptCandidates } from "@/lib/docs/adopt";
 import { clearReconfirms, startRevision } from "@/lib/docs/reconfirm";
 import { db } from "@/lib/tenancy";
 import { defineAction, ROLES } from "@/lib/auth/guard";
@@ -253,6 +254,20 @@ export const startRevisionAction = act("startRevisionAction", ROLES.operator, as
     const r = await startRevision(contentId);
     revalidatePath("/review");
     return { ok: true, message: r.created ? "개정 후보를 검수 큐에 만들었습니다. 개별 확인 탭에서 답을 고쳐 승인하세요." : "이미 개정 후보가 있습니다." };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+/** ADR-014 ①: 공식 문서 후보 채택(운영자, 사람의 결정). 채택된 문서는 S-### 코드로 등록되고 바로 기준선 수집 작업이 등록된다. */
+export const adoptDocCandidatesAction = act("adoptDocCandidatesAction", ROLES.operator, async (ids: string[]): Promise<ActionResult> => {
+  try {
+    const clean = [...new Set((ids ?? []).filter((x) => typeof x === "string" && x))].slice(0, 200);
+    if (!clean.length) return { ok: false, message: "채택할 후보를 고르세요." };
+    const r = await adoptCandidates(clean, "operator");
+    revalidatePath("/assets");
+    const codes = r.adopted.map((a) => a.code);
+    return { ok: true, message: `${r.adopted.length}건 채택${codes.length ? ` (${codes[0]}${codes.length > 1 ? `~${codes[codes.length - 1]}` : ""})` : ""}${r.skipped.length ? ` · 건너뜀 ${r.skipped.length}건` : ""}${r.jobId ? " · 기준선 수집 작업 등록" : ""}` };
   } catch (e) {
     return fail(e);
   }

@@ -4,7 +4,8 @@ import { aiAvailable } from "@/lib/ai/provider";
 import { isBulkEligible } from "@/lib/review/gates";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { IngestForms, AssetRowActions, CheckDocsButton, IgnoreCandidateButton } from "./ui";
+import { IngestForms, AssetRowActions, CheckDocsButton, CandidateAdoption } from "./ui";
+import { listCandidatesForAdoption } from "@/lib/docs/adopt";
 import { MAX_FAILS } from "@/lib/docs/check";
 import { kstStamp } from "@/lib/utils";
 import { localPathIngestEnabled } from "@/lib/ingest/local";
@@ -37,7 +38,7 @@ async function AssetsPageImpl() {
 
   const [docs, cands, candTotal, changeCounts] = await Promise.all([
     db.officialDoc.findMany({ orderBy: { code: "asc" }, select: { id: true, code: true, title: true, url: true, watch: true, lastFetched: true, failCount: true, lastError: true, effectiveOn: true } }),
-    db.officialDocCandidate.findMany({ where: { status: "new" }, orderBy: { discoveredAt: "desc" }, take: 12 }),
+    listCandidatesForAdoption(),
     db.officialDocCandidate.count({ where: { status: "new" } }),
     db.officialDocChange.groupBy({ by: ["docId"], _count: { _all: true } }),
   ]);
@@ -116,16 +117,10 @@ async function AssetsPageImpl() {
           </details>
           <div>
             <div className="mb-1 font-medium">
-              신규 공식 문서 후보 {candTotal}건{" "}
-              <span className="font-normal text-muted-foreground">— support llms.txt의 Team and Enterprise plans · Identity management · Claude Cowork 구역에서 아직 등록되지 않은 글. 자동 인용·FAQ 생성은 없습니다 (RV-39)</span>
+              신규 공식 문서 후보 {candTotal}건 · 제안 {cands.suggested}건{" "}
+              <span className="font-normal text-muted-foreground">— support llms.txt의 Team and Enterprise plans · Identity management · Claude Cowork 구역에서 아직 등록되지 않은 글. 채택하면 코드 S-###로 등록되어 매일 수집·청크 대상이 됩니다(ADR-014 ①). 채택 전에는 답변에 쓰이지 않습니다. 자동 분류는 제안일 뿐이고 채택은 사람이 합니다.</span>
             </div>
-            {cands.map((c) => (
-              <div key={c.id} className="flex items-center justify-between gap-2 border-t py-0.5">
-                <span className="truncate"><a className="underline" href={c.url} target="_blank" rel="noreferrer">{c.title}</a> <span className="text-muted-foreground">· {c.section}</span></span>
-                <IgnoreCandidateButton id={c.id} />
-              </div>
-            ))}
-            {candTotal > cands.length && <p className="text-muted-foreground">외 {candTotal - cands.length}건</p>}
+            <CandidateAdoption rows={cands.rows.map((c) => ({ id: c.id, title: c.title, url: c.url, section: c.section, suggested: c.hint.suggested, reason: c.hint.reason }))} />
             {candTotal === 0 && <p className="text-muted-foreground">없음 (확인을 한 번 실행하면 채워집니다)</p>}
           </div>
         </CardContent>

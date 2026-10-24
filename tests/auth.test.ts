@@ -222,7 +222,7 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
     ingestPathAction: OP, uploadAction: OP, decomposeAction: OP, importQa76Action: OP, importOfficialAction: OP,
     approveAction: OP, rejectAction: OP, mergeAction: OP, bulkApproveAction: OP, assignPlanAction: OP,
     askAction: ANY, verdictAction: OP, resolveAction: OP,
-    checkDocsAction: OP, clearReconfirmAction: OP, startRevisionAction: OP, ignoreDocCandidateAction: OP,
+    checkDocsAction: OP, clearReconfirmAction: OP, startRevisionAction: OP, ignoreDocCandidateAction: OP, adoptDocCandidatesAction: OP,
     createTenantAction: OP, registerKeyAction: OP, revokeKeyAction: OP, collectNowAction: OP, setGroupNameAction: OP,
     addMaskEntityAction: OP, retireMaskEntityAction: OP,
     startOffboardingAction: OP, confirmExportAction: OP, approveDeletionAction: OP, cancelOffboardingAction: OP,

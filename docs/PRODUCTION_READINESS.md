@@ -72,6 +72,19 @@
 | Q116 | 골든 세트 파일 | **채택**: `docs/golden/questions.jsonl` `{id, question, plan?, category, expect:{contentTitles?, officialRefs?, unanswerable?}, note}`. 기대 출처는 제목 기준, 고객명 금지. 시연 테넌트 10문항으로 시작, 76문항 승인 뒤 54문항(R1-7). 사람 판정은 결과 CSV `verdict` 열 → `--score` |
 | Q117 | 골든 하네스 | **채택**: `npm run golden -- --engine own --tenant <이름> [--limit N]` → `docs/golden/runs/<날짜>_<engine>.json/.md`(문항별 stage·인용·기대 적중·지연·토큰·비용, 집계). `--compare A B`가 Q105 기준 판정. 이름이 `골든 세트`로 시작하는 테넌트에서만 실행, 끝나면 그 테넌트 inquiries 삭제. 운영 빌드 거부 |
 | Q118 | 동작 동일성 증명 | **채택**: 리팩터 전 own 10문항 실행 결과(stage·인용 contentId 집합)를 저장해 리팩터 뒤 같은 입력과 비교. 전부 동일이 통과 조건, PROGRESS에 기록 |
+| Q119 | 공식 문서 코퍼스 1단계 범위 | **채택(2026-10-25)**: support.claude.com 세 구역 후보 84건 + 기존 26건, 그리고 platform.claude.com Admin 구역 중 관리자 설정·SSO·SCIM·감사·보존·Compliance/Usage API 개요(엔드포인트 레퍼런스 제외). claude.com 가격·마케팅, trust center·academy·PDF는 §9-4 뒤 2단계 |
+| Q120 | 채택 흐름 | **채택**: 운영자 일괄 채택 → `official_docs` 행(tier listed, watch true, 코드 자동 `S-###`). 자동 분류는 제안만, 채택은 사람. 채택 전 문서는 답변에 쓰이지 않는다 |
+| Q121 | 임베딩 | **채택**: 1단계는 pg_trgm + 전문검색으로 공식 청크 검색. 임베딩(Bedrock Titan/Cohere 1024)은 골든 20문항 재현율 측정 뒤 2단계(ADR-003 조건, DN-4), 그때 `AiProvider.embed` 추가 |
+| Q122 | 청크 단위·저장 | **채택**: 헤딩 기준 섹션 청크(최대 1,200자, 문단 경계 분할, 겹침 없음). `official_doc_chunks`(doc_id, chunk_idx, heading_path, text, text_hash, tsvector; 분류 C). 변경 문서만 재생성. 인용은 코드+헤딩 경로+URL#anchor |
+| Q123 | 엔진 경계 | **채택**: `Hit.kind = gold | official`(+chunkId). own `search`가 둘을 함께 반환, 수화는 kind별, 직반환은 Gold만, 인용 검증기는 두 kind를 같은 허용 집합으로 |
+| Q124 | 생성 컨텍스트 | **채택**: Gold 최대 8 + 공식 청크 최대 4, Gold 우선. Gold가 없으면 공식 청크만으로 생성 |
+| Q125 | 등급 D | **채택**: 공식 청크만 인용한 답은 등급 **D "공식 문서 발췌 · 당사 검수 전"**, 최저 등급 규칙에서 C 아래. D 단독은 직반환 없음, 캐시 24시간 |
+| Q126 | Silver 자동 등록 | **채택**: D 등급 답은 `qa_candidates` 후보로 자동 등록(draftBy claude, 시효·마스킹 감지). 같은 정규화 질문 하루 1회, 하루 상한 20건. 자동 게시 없음 |
+| Q127 | 변경 시 처리 | **채택**: 청크 재생성 + 인용 FAQ 재확인(기존) + D 답변 캐시 무효. 별도 작업 `docs.index`(변경 문서만, 멱등) |
+| Q128 | 화면 노출 | **채택**: 발췌 최대 300자(`OFFICIAL_EXCERPT_CHARS`) + 헤딩 + 공식 URL. 전체 본문 노출 없음. §9-4 결정 시 설정값으로 조정 |
+| Q129 | 언어판 | **채택**: 영문 canonical만 수집·청크, 다른 언어 URL은 매핑만. 생성은 한국어로 |
+| Q130 | 골든 확장 | **채택**: 공식 문서 픽스처 3건·청크 + 질문 10문항을 하네스에 추가(총 20문항). 임베딩 도입 판단의 기준 |
+| Q131 | 구현 순서 | **채택**: ADR-014. ① 채택·코드 → ② 청크 테이블·`docs.index` → ③ own official Hit·수화·D 등급·발췌 → ④ Silver 자동 등록 → ⑤ 골든 20문항 → 2단계 임베딩·범위 확장 |
 | O2 | **공식 문서 변경이 검수 업무를 폭발시킨다** | 25건을 매일 감시, 한 문서가 FAQ 수십 건을 재확인 대기로 만듦 | 담당자가 못 따라가 "재확인 필요"가 쌓이면 신뢰 표시가 무의미 | 변경 영향도 분류(숫자·정책 변경 우선), 재확인 대기 SLA와 적체 알림, 일괄 해소 UI(구현됨), AI diff 요약(크레딧 후) | 높음 | — |
 | O3 | **AI 비용 폭주** | 상한은 전역 일 $5 하나, 테넌트 구분 없음 | 한 고객·한 버그가 월 비용을 날림 | 테넌트·전체 상한, 질문당 토큰 상한(구현됨), 캐시(구현됨), 상한 임박 알림, 상한 도달 시 직반환만 동작 | 높음 | Q96 |
 | O4 | **모델·API 수명** | 모델 ID는 환경 변수, 단가는 코드 상수(`PRICE`)·추정 포함 | 모델 폐기·단가 변경 시 답변 중단·원가 오산 | 모델 ID·단가를 설정 테이블로, 폐기 공지 구독, 모델 교체 시 골든 세트 회귀 평가 | 중간 | — |

@@ -20,6 +20,14 @@
 - [ ] B8 운영 준비: 런북 검증·복구 훈련·법무 문서 검토·부 담당 지정 (G7·G11·G12, DN-1·DN-2)
 - 사람이 정해야 하는 항목: DN-1 법무 검토 경로, DN-2 부 담당자, DN-3 스테이징 AWS 계정·리전, DN-4 Bedrock 접근 권한
 
+## 공식 문서 코퍼스 (ADR-014, 2026-10-25 결정 Q119~Q131) — [adr/014](adr/014-공식-문서-코퍼스.md)
+- [x] ① 채택 흐름: 후보 → `official_docs`(S-###·listed·watch) + 분류 제안 + 즉시 기준선 수집 — 2026-10-25
+- [ ] ② 헤딩 청크 `official_doc_chunks`(분류 C, tsvector) + `docs.index` 작업(변경 문서만)
+- [ ] ③ own `search`의 official Hit(kind) + 수화 + 컨텍스트 Gold 8·공식 4 + 등급 D "공식 문서 발췌·당사 검수 전" + 발췌 300자
+- [ ] ④ D 등급 답 → `qa_candidates` 자동 등록(하루 20건)
+- [ ] ⑤ 골든 20문항(공식 픽스처 추가) 측정 → 임베딩 도입 판단(ADR-003)
+- [ ] 2단계(§9-4·§9-10 뒤): 임베딩(`AiProvider.embed`, DN-4), claude.com 가격·마케팅, trust center·academy·PDF
+
 ## STORM 연동 고도화 (2026-10-23 제안, 결정 대기 Q99~Q107) — [STORM_DIRECTION.md](STORM_DIRECTION.md)
 사이오닉AI가 당사 설계안으로 STORM 위에 파트너 PoC를 만들었다. 권장 방향은 **답변 엔진 추상화 + 2트랙(own·storm, 테넌트별 선택)**이며, 당사 고유 영역(사람 승인·공식 문서 감시·Analytics·과금)은 그대로 둔다.
 - [ ] S0 미팅 전(10/26·27): 결정 Q99~Q107, PoC 직접 테스트 기록, 미팅 질문지 10항목

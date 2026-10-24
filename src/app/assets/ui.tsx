@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { assignPlanAction, bulkApproveAction, checkDocsAction, ignoreDocCandidateAction, decomposeAction, importOfficialAction, importQa76Action, ingestPathAction, uploadAction, type ActionResult } from "../actions";
+import { adoptDocCandidatesAction, assignPlanAction, bulkApproveAction, checkDocsAction, ignoreDocCandidateAction, decomposeAction, importOfficialAction, importQa76Action, ingestPathAction, uploadAction, type ActionResult } from "../actions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -120,6 +120,44 @@ export function CheckDocsButton() {
         {busy ? "등록 중…" : "지금 확인"}
       </Button>
       <Msg r={msg} />
+    </div>
+  );
+}
+
+type CandRow = { id: string; title: string; url: string; section: string; suggested: boolean; reason: string };
+
+/** 공식 문서 후보 채택(ADR-014 ①). 제안된 것은 미리 체크되어 있고, 사람이 고쳐서 일괄 채택한다. */
+export function CandidateAdoption({ rows }: { rows: CandRow[] }) {
+  const [sel, setSel] = useState<Set<string>>(() => new Set(rows.filter((r) => r.suggested).map((r) => r.id)));
+  const [msg, setMsg] = useState<ActionResult | null>(null);
+  const [busy, start] = useTransition();
+  const [showAll, setShowAll] = useState(false);
+  const shown = showAll ? rows : rows.slice(0, 20);
+  const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const run = (ids: string[]) => start(async () => setMsg(await adoptDocCandidatesAction(ids)));
+  if (!rows.length) return null;
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2 py-1">
+        <Button type="button" size="sm" disabled={busy || sel.size === 0} onClick={() => run([...sel])}>{busy ? "채택 중…" : `선택 ${sel.size}건 채택`}</Button>
+        <button type="button" className="underline text-muted-foreground" onClick={() => setSel(new Set(rows.filter((r) => r.suggested).map((r) => r.id)))}>제안만 선택</button>
+        <button type="button" className="underline text-muted-foreground" onClick={() => setSel(new Set())}>선택 해제</button>
+        <Msg r={msg} />
+      </div>
+      {shown.map((c) => (
+        <div key={c.id} className="flex items-center justify-between gap-2 border-t py-0.5">
+          <label className="flex min-w-0 items-center gap-2">
+            <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} />
+            <span className="truncate"><a className="underline" href={c.url} target="_blank" rel="noreferrer">{c.title}</a> <span className="text-muted-foreground">· {c.section}</span></span>
+            {c.suggested ? <span className="shrink-0 rounded bg-secondary px-1 text-[10px]" title={c.reason}>제안</span> : <span className="shrink-0 text-[10px] text-muted-foreground" title={c.reason}>-</span>}
+          </label>
+          <span className="flex shrink-0 gap-2">
+            <button type="button" className="underline" disabled={busy} onClick={() => run([c.id])}>채택</button>
+            <IgnoreCandidateButton id={c.id} />
+          </span>
+        </div>
+      ))}
+      {rows.length > shown.length && <button type="button" className="underline text-muted-foreground" onClick={() => setShowAll(true)}>외 {rows.length - shown.length}건 더 보기</button>}
     </div>
   );
 }

@@ -33,7 +33,7 @@
 | 사내 FAQ | `tenantFaqAction`, `tenantDiscardInquiryAction` | tenant_admin·cm_operator | 관리자가 자기 테넌트의 Gold(scope=tenant)를 직접 게시(게이트: 길이·문구 복원·이메일/전화 금지, DB 트리거가 사람 역할만 허용). 담당자 확인 대기 질문을 닫거나 폐기 |
 | 문의 | `askAction`, `verdictAction`, `resolveAction` | any(member·tenant_admin·cm_operator), cm_operator, cm_operator | 임직원이 쓸 수 있는 유일한 진입점. 임직원 화면은 F2 이후 |
 | 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |
-| 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 `docs.check` 작업 등록(B3) |
+| 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction`, `adoptDocCandidatesAction` | cm_operator | `checkDocsAction`은 `docs.check` 작업 등록(B3). `adoptDocCandidatesAction`(ADR-014 ①)은 후보를 `official_docs`(S-###, listed, watch)로 채택하고 새 코드만 `docs.check(only)` 작업 등록 |
 | 사용량 | `createTenantAction`, `registerKeyAction`, `revokeKeyAction`, `collectNowAction`, `setGroupNameAction` | cm_operator | `collectNowAction`은 `analytics.collect` 작업 등록(B3) |
 | 테넌트 설정 | `setTenantEngineAction`, `setTenantAiLimitAction` | cm_operator | S1(Q113): 답변 엔진(own·storm·시험용 fake)과 AI 월 상한. 승인 행위라 `audit_events(tenant.entitlement)`에 전·후 값 기록. 화면 `/tenants` |
 

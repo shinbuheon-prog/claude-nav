@@ -19,7 +19,9 @@ import { NonRetryableError, type JobHandler } from "./types";
 /** 공식 문서 변경 확인 + 일별 지표 스냅샷 (RV-42). 전 테넌트 대상. 문서 실패는 확인기가 연속 횟수로 관리하므로 재시도하지 않고 failed로 알린다. */
 export const docsCheckHandler: JobHandler = async (job) => {
   const force = job.payload.force === true;
-  const report = await checkOfficialDocs({ force });
+  // ADR-014 ①: 채택 직후 새 코드만 기준선 수집(only). only가 있으면 확인기가 신규 후보 조회를 건너뛴다
+  const only = Array.isArray(job.payload.only) ? (job.payload.only as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 200) : undefined;
+  const report = await checkOfficialDocs(only?.length ? { force, only } : { force });
   const ok = report.discovery && !report.discovery.error ? report.discovery : null;
   const snap = await takeDailySnapshot({ officialDenominator: ok?.total, officialCited: ok ? await citedInSections(ok.ids) : undefined });
   const parts = [`확인 ${report.checked}건`, `변경 ${report.changed.length}`, `기준선 ${report.baselines.length}`, `실패 ${report.failed.length}`, `건너뜀 ${report.skipped.length}`];
