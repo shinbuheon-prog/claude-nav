@@ -5,8 +5,8 @@ import { getSession } from "@/lib/auth";
 import { logoutAction } from "./login/actions";
 
 export const metadata: Metadata = {
-  title: "Claude 도입 네비게이터 · v0 운영자 콘솔",
-  description: "F6 자산화 파이프라인 — 내부 PoC",
+  title: "Claude 도입 네비게이터",
+  description: "Claude Enterprise 도입지원 — 확정 지식층 위의 문의창구·FAQ·사용량",
 };
 
 const NAV = [
@@ -20,6 +20,7 @@ const NAV = [
   ["/usage", "사용량 (F3)"],
   ["/masking", "마스킹 사전"],
   ["/offboarding", "오프보딩"],
+  ["/app", "고객 화면"],
 ] as const;
 
 const ROLE_LABEL = { cm_operator: "CM 운영자", tenant_admin: "고객사 관리자", member: "임직원" } as const;

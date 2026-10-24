@@ -113,6 +113,14 @@
 - **오프보딩(`src/lib/offboarding`, 화면 `/offboarding`, 테이블 `data_exports`)**: 해지 통보(테넌트 `readonly`, 읽기 전용의 실제 강제는 BILLING 단계) → `tenant.export` 작업이 표별 JSON·CSV(수식 시작 문자 무력화)와 원본 사본·manifest(건수·해시)를 `tenants/<id>/exports/<요청 id>/`에 저장 → 운영자가 고객 수령 확인 → 통보일 + 30일 유예 → **사람(운영자)이 삭제 승인** → `tenant.delete` 작업(전역 작업, 승인·유예를 다시 확인)이 저장소 객체·비밀·DB를 자식부터 지우고 증빙(`data_exports.evidence`, 테넌트 없는 감사 이벤트 `tenant.deleted`)을 남긴다. 승인은 DB 트리거 `guard_delete_approval`이 운영자 역할만 허용한다(시스템 작업·고객 역할 거부, 승인 기록 없는 실행 거부, P2). 내보내기의 고객 전달(서명 URL 다운로드)은 B7.
 - **공식 문서 수집 허용 도메인**: `OFFICIAL_DOC_ALLOWLIST`(기본 4개 호스트, https만, 사용자 정보·포트·목록 밖 호스트 거부)를 모든 수집 요청 전에, 리다이렉트는 한 단계씩 같은 규칙으로 검사한다(SSRF 방지).
 
+## 5-3. 고객 화면과 i18n (S3, Q100·Q106·Q107)
+- **화면**: `/app`(임직원 홈 = 문의창구: 답변 기준 3단계 안내, 확정 FAQ 바로 시작 질문, 이번 달 AI 답변 횟수·월 상한, 테넌트의 적용 플랜을 자동으로 질문에 반영), `/app/faq`(공용 + 사내 확정 FAQ 목록·검색, 등급·기준일·재확인 표시), `/app/admin`(담당자 확인 대기 질문 → 사내 FAQ로 게시 또는 폐기, 사내 FAQ 직접 작성, 사용량 읽기 전용). 레이아웃 `/app/layout.tsx`는 DB를 읽지 않고 세션 역할로 메뉴만 가른다.
+- **데이터 경계**: 화면은 기존 RLS 위에 그대로 선다 — 임직원 컨텍스트에서 `contents`는 공용(NULL) + 자기 테넌트 행만, `inquiries`·`ai_usage_daily`는 자기 테넌트 행만 보인다. 새 질의 규칙을 더하지 않았다.
+- **사내 FAQ(`src/lib/tenant/faq.ts`)**: 관리자가 쓰는 것 자체가 승인이라 검수 큐를 거치지 않고 `contents(status=published, scope=tenant, tenant_id=자기)`에 바로 게시한다. 게이트는 길이·문구 복원·이메일/전화 금지이고, 역할은 DB 트리거 `guard_publish`가 다시 검사한다(임직원·시스템 거부). 출처는 "사내 FAQ (관리자 작성)"으로 남아 등급 B다. 담당자 확인 대기 질문(`inquiries.needs_review`)에 답하면 그 질문이 `answered`로 닫히고 같은 트랜잭션에서 FAQ가 생긴다. 다른 테넌트의 질문은 RLS에 보이지 않아 닫을 수 없다.
+- **역할별 진입**: 로그인 뒤 운영자 → `/`, 고객 → `/app`. 운영자 전용 화면을 고객이 열면 403 화면에 `/app` 링크. 운영자 메뉴에 "고객 화면"(미리보기)이 있다.
+- **i18n(`src/lib/i18n`)**: `ko.ts`(기본 사전, 키 "화면.요소")·`ja.ts`(자리만, 검수된 번역만 넣음)·`index.ts`(순수 `t`·`translator`·`fmtDate`·`fmtUsd`)·`server.ts`(쿠키 `nav_locale`로 로케일). 고객 화면만 쓴다. 운영자 콘솔은 당사 내부 도구라 한국어 고정. 전환 UI는 일본 파일럿 때.
+- **사이오닉 PoC에서 가져온 패턴(Q100)**: 답변 기준 3단계 안내 패널, "확정 FAQ에서 바로 시작" 질문 칩, 상단 지표 3개(확정 FAQ·확인 대기·AI 작업/상한), "검수 대기 자료는 검색하지 않습니다" 표기. 코드는 가져오지 않았다.
+
 ## 6. AI 호출 (ADR-003·010)
 - **제공자 인터페이스(`src/lib/ai/types.ts`)**: `AiProvider { name; available(); modelFor(tier); structured(req) }`. `structured`는 시스템·사용자 프롬프트와 도구 정의(출력 스키마 강제)를 받아 도구 입력과 토큰 수를 돌려준다. 분해·답변은 이 한 가지 호출 위에 서 있어서 임베딩 등 새 용도는 같은 방식으로 더한다. 어댑터: `providers/anthropic.ts`(내부 v0·평가 전용), `providers/bedrock.ts`(Converse API, 미검증 — DN-4), `providers/fake.ts`(시험·계약 기준 구현).
 - **선택(`provider.ts`)**: `AI_PROVIDER`. 개발은 비우면 anthropic, 운영은 지정 필수·anthropic은 `AI_ALLOW_DIRECT_ANTHROPIC=1`일 때만·fake 거부. 모델 ID는 코드가 아니라 어댑터의 환경 변수(`MODEL_*`·`BEDROCK_MODEL_*`)에서만 온다.

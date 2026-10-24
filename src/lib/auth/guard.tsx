@@ -51,11 +51,17 @@ export function definePublicAction<A extends unknown[], R>(name: string, fn: (..
   return (...args: A): Promise<R> => runAs(ctxSystem(null, "auth"), () => fn(...args));
 }
 
-function Forbidden() {
+function Forbidden({ role }: { role?: SessionRole }) {
+  const customer = role && role !== "cm_operator";
   return (
     <div className="space-y-2 py-16 text-center">
       <h1 className="text-xl font-semibold">접근 권한이 없습니다</h1>
       <p className="text-sm text-muted-foreground">이 화면은 운영자 전용입니다. 권한이 필요하면 담당자에게 문의하세요.</p>
+      {customer && (
+        <p className="text-sm">
+          <a className="underline" href="/app">고객 화면으로 이동</a>
+        </p>
+      )}
     </div>
   );
 }
@@ -72,7 +78,7 @@ export function definePage<P>(name: string, roles: readonly SessionRole[], fn: (
         if (e instanceof AuthRequiredError) redirect("/login");
         if (e instanceof ForbiddenError) {
           log.warn("auth.denied", { entry: name, kind: "page" });
-          return <Forbidden />;
+          return <Forbidden role={e.role} />;
         }
         throw e;
       }

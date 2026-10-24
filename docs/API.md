@@ -30,6 +30,7 @@
 | 마스킹 | `addMaskEntityAction`, `retireMaskEntityAction` | cm_operator | 마스킹 사전 추가·퇴역(감사에는 id만) |
 | 오프보딩 | `startOffboardingAction`, `confirmExportAction`, `approveDeletionAction`, `cancelOffboardingAction` | cm_operator | 해지 통보·수령 확인·**삭제 승인(사람만, DB 트리거)**·취소. 삭제는 승인된 요청만 작업이 실행 |
 | 검수 | `approveAction`·`rejectAction`·`mergeAction`·`bulkApproveAction`·`assignPlanAction` | cm_operator | 승인은 사람만(P2) |
+| 사내 FAQ | `tenantFaqAction`, `tenantDiscardInquiryAction` | tenant_admin·cm_operator | 관리자가 자기 테넌트의 Gold(scope=tenant)를 직접 게시(게이트: 길이·문구 복원·이메일/전화 금지, DB 트리거가 사람 역할만 허용). 담당자 확인 대기 질문을 닫거나 폐기 |
 | 문의 | `askAction`, `verdictAction`, `resolveAction` | any(member·tenant_admin·cm_operator), cm_operator, cm_operator | 임직원이 쓸 수 있는 유일한 진입점. 임직원 화면은 F2 이후 |
 | 인증 | `devLoginAction`, `logoutAction` | 공개 | 로그인은 dev 공급자일 때만 동작. 시스템 컨텍스트에서 실행하고 `audit_events`에 남김 |
 | 문서 감시 | `checkDocsAction`, `clearReconfirmAction`, `startRevisionAction`, `ignoreDocCandidateAction` | cm_operator | `checkDocsAction`은 `docs.check` 작업 등록(B3) |

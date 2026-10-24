@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-10-17",
+  "asOf": "2026-10-23",
   "legend": {
     "demo": "시연 가능 — 지금 화면으로 보여 줄 수 있음",
     "building": "구축 중 — 설계 확정, 개발 중",
@@ -13,7 +13,7 @@
     { "id": "insights", "name": "지식 자산 현황 (커버리지·등급·미해결)", "state": "demo", "note": "승인된 FAQ가 쌓일수록 값이 채워짐" },
     { "id": "usage", "name": "사용량·시트 대시보드", "state": "demo", "note": "가상 데이터로 시연. 실제 조직 키 연동은 첫 고객사 온보딩 때 검증", "synthetic": true },
     { "id": "usage-live", "name": "Analytics API 실연동", "state": "building", "note": "수집기·키 등록 구현 완료, 실키 검증 전" },
-    { "id": "customer-ui", "name": "고객 관리자·임직원 화면 (로그인)", "state": "roadmap", "note": "현재는 운영자 콘솔로 시연" },
+    { "id": "customer-ui", "name": "고객 관리자·임직원 화면 (로그인)", "state": "demo", "note": "임직원 /app(문의창구)·/app/faq, 관리자 /app/admin(확인 대기 → 사내 FAQ 게시). 로컬 dev 로그인, Cognito 초대는 DN-3 이후" },
     { "id": "education", "name": "사내 활용 교육 콘텐츠", "state": "roadmap" },
     { "id": "team-assets", "name": "팀원 지식 자산화 (공유·승격)", "state": "roadmap" },
     { "id": "automation", "name": "반복 업무 도구화·비용 처방", "state": "roadmap" },

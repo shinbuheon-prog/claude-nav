@@ -15,7 +15,7 @@ export class AuthRequiredError extends Error {
 }
 /** 로그인했지만 이 진입점에 필요한 역할이 없다. */
 export class ForbiddenError extends Error {
-  constructor() {
+  constructor(public role?: SessionRole) {
     super("이 작업을 할 권한이 없습니다.");
     this.name = "ForbiddenError";
   }
@@ -68,7 +68,7 @@ export async function getSession(): Promise<Session | null> {
 export async function requireSession(roles: readonly SessionRole[]): Promise<Session> {
   const s = await getSession();
   if (!s) throw new AuthRequiredError();
-  if (!roles.includes(s.role)) throw new ForbiddenError();
+  if (!roles.includes(s.role)) throw new ForbiddenError(s.role);
   return s;
 }
 

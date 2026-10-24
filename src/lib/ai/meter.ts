@@ -136,3 +136,10 @@ export async function usageSummary(now = new Date()): Promise<UsageSummary> {
   out.sort((a, b) => b.micro - a.micro);
   return { day, today: { ...sum(todayRows), limitMicro: dailyLimitMicro() }, tenants: out };
 }
+
+/** 고객 화면용: 이 테넌트의 이번 달(KST) AI 호출 수·비용과 월 상한. 호출한 컨텍스트(임직원·관리자)의 권한으로 자기 테넌트 행만 읽는다. */
+export async function tenantAiMonth(tenantId: string, now = new Date()): Promise<{ calls: number; micro: number; limitMicro: number }> {
+  const rows = await db.aiUsageDaily.findMany({ where: { tenantId, day: { gte: asDate(kstMonthStart(now)) } }, select: { calls: true, costMicroUsd: true } });
+  return { calls: rows.reduce((a, r) => a + r.calls, 0), micro: rows.reduce((a, r) => a + Number(r.costMicroUsd), 0), limitMicro: await tenantMonthlyLimitMicro(tenantId) };
+}
+

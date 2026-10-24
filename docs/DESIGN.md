@@ -22,6 +22,11 @@
 | UploadDropzone | CSV·PDF |
 | StatTile · TrendChart · BreakdownBar | 대시보드 |
 | TenantSwitcher | CM 운영자 |
+| AskScreen(질문 폼·바로 시작 칩·답변 카드·기준 3단계) | 고객 문의창구 `/app` (S3, 2026-10-23) |
+| AdminInbox · TenantFaqForm | 고객 관리자 `/app/admin` |
+| Tile · Line · Bar (`components/usage-widgets`) | 운영자 /usage · 고객 /app/admin 공용 |
+
+사이오닉 PoC 화면(2026-10)에서 가져온 패턴(Q100, S0-4): ① 답변이 만들어지는 기준을 3단계로 옆에 상시 표시 ② 확정 FAQ 제목을 "바로 시작" 칩으로 ③ 상단 지표 3개(확정 FAQ 건수·확인 대기·AI 작업/상한). 가져오지 않은 것: 사이드바 전체 구성·브랜드 색(당사 것 미정).
 
 ## 대시보드 시각화 규칙
 - 차트 라이브러리: Recharts. `dataviz` 스킬 팔레트 규칙 준수.

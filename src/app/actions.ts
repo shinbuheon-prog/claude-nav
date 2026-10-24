@@ -8,6 +8,7 @@ import { enqueue } from "@/lib/jobs/queue";
 import { importQa76, registerUpload, uploadMaxBytes } from "@/lib/ingest/ingest";
 import { addEntity, retireEntity } from "@/lib/mask/entities";
 import { approveDeletion, cancelOffboarding, confirmExport, startOffboarding } from "@/lib/offboarding/flow";
+import { publishTenantFaq } from "@/lib/tenant/faq";
 import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
@@ -140,6 +141,7 @@ export const askAction = defineAction("askAction", ROLES.any, async (_: AskState
     const plan = String(form.get("plan") ?? "");
     const result = await ask(q, { plan: plan || null });
     revalidatePath("/unresolved");
+    revalidatePath("/app/admin");
     return { result };
   } catch (e) {
     return { error: fail(e).message };
@@ -393,6 +395,34 @@ export const cancelOffboardingAction = act("cancelOffboardingAction", ROLES.oper
     const r = await cancelOffboarding(tenantId, "operator");
     revalidatePath("/offboarding");
     return flow(r);
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+// ───────── 고객사 관리자: 사내 FAQ (F5, S3-2) ─────────
+// 게시는 사람(관리자)만 — DB 트리거 guard_publish가 역할을 한 번 더 검사한다(P2).
+
+export const tenantFaqAction = act("tenantFaqAction", ROLES.admin, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  try {
+    const r = await publishTenantFaq(
+      { question: String(form.get("question") ?? ""), answer: String(form.get("answer") ?? ""), category: String(form.get("category") ?? "") || null, inquiryId: String(form.get("inquiryId") ?? "") || null },
+      "tenant_admin",
+    );
+    revalidatePath("/app");
+    revalidatePath("/app/faq");
+    revalidatePath("/app/admin");
+    return r.ok ? { ok: true, message: "사내 FAQ로 게시했습니다. 임직원 질문에 바로 쓰입니다." } : { ok: false, message: r.message };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+export const tenantDiscardInquiryAction = act("tenantDiscardInquiryAction", ROLES.admin, async (inquiryId: string, note: string): Promise<ActionResult> => {
+  try {
+    await inquiryDiscard(inquiryId, note.trim() || "관리자 폐기");
+    revalidatePath("/app/admin");
+    return { ok: true, message: "폐기했습니다." };
   } catch (e) {
     return fail(e);
   }

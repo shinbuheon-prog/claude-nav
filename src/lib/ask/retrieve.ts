@@ -77,7 +77,8 @@ export function scoreRow(r: Row, tokenCount: number, now = new Date(), userPlan?
     officialRefs: r.official_refs ?? [],
     appliesTo: r.applies_to ?? [],
     verifiedAt: r.verified_at ? r.verified_at.toISOString().slice(0, 10) : null,
-    tier: contentTier({ officialRefs: r.official_refs ?? [], sourceKind: r.source_kind, reconfirmPending }),
+    // 고객사 관리자가 직접 쓴 사내 FAQ는 당사 검수가 아니라 등급 C(담당자 작성) — 출처 표기(kind)로 구분한다 (S3-2)
+    tier: contentTier({ officialRefs: r.official_refs ?? [], sourceKind: (Array.isArray(r.source_refs) && (r.source_refs as { kind?: string }[])[0]?.kind === "tenant_admin") ? "operator" : r.source_kind, reconfirmPending }),
     fresh: fr.stage,
     reconfirmPending,
     simTitle,

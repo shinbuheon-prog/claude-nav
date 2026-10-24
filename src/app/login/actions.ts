@@ -27,7 +27,7 @@ export const devLoginAction = definePublicAction("devLoginAction", async (_: Log
   const session: Session = { userId: `dev-${role}${tenantId ? `-${tenantId.slice(0, 8)}` : ""}`, email: `${role}@dev.local`, role, tenantId, expiresAt: Date.now() + DEV_SESSION_TTL_MS, provider: "dev" };
   (await cookies()).set(SESSION_COOKIE, signDevSession(session), { httpOnly: true, sameSite: "lax", secure: false, path: "/", maxAge: Math.floor(DEV_SESSION_TTL_MS / 1000) });
   await db.auditEvent.create({ data: { tenantId, action: "auth.login", targetType: "session", targetId: session.userId, diff: { role, provider: "dev" } } });
-  redirect("/");
+  redirect(role === "cm_operator" ? "/" : "/app"); // 역할별 진입(S3-3): 운영자는 운영 콘솔, 고객은 고객 화면
 });
 
 export const logoutAction = definePublicAction("logoutAction", async (): Promise<void> => {

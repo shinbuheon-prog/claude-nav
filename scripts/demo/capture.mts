@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { chromium, type Locator, type Page } from "playwright-core";
 import { signDevSession } from "../../src/lib/auth/dev";
 import { SESSION_COOKIE } from "../../src/lib/auth/types";
+import { closeDb, ctxOperator, db, runAs } from "../../src/lib/tenancy";
 
 const BASE = process.env.DEMO_BASE ?? "http://localhost:3000";
 const OUT = path.resolve(process.cwd(), "docs/demo/img");
@@ -41,12 +42,12 @@ async function prepare(p: Page) {
 /** 가장 가까운 카드(shadcn Card의 data-slot) */
 const cardOf = (l: Locator) => l.first().locator("xpath=ancestor::*[@data-slot='card'][1]");
 
-async function clip(name: string, top: Locator, bottom: Locator = top, tight = false) {
+async function clip(name: string, top: Locator, bottom: Locator = top, tight = false, pg: Page = page) {
   const t = (await top.first().boundingBox())!;
   const b = (await bottom.first().boundingBox())!;
-  const main = (await page.locator("main").boundingBox())!;
+  const main = (await pg.locator("main").boundingBox())!;
   const y = Math.max(0, t.y - 10);
-  await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true, clip: tight ? { x: Math.max(0, t.x - 8), y, width: t.width + 16, height: b.y + b.height + 10 - y } : { x: main.x - 8, y, width: main.width + 16, height: b.y + b.height + 10 - y } });
+  await pg.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: true, clip: tight ? { x: Math.max(0, t.x - 8), y, width: t.width + 16, height: b.y + b.height + 10 - y } : { x: main.x - 8, y, width: main.width + 16, height: b.y + b.height + 10 - y } });
   console.log("saved", name);
 }
 
@@ -74,8 +75,28 @@ try {
   };
   await ask("(시연용 샘플) 관리자가 조직 단위로 켜고 끌 수 있는 기능이 있나요?", "team", "ask_cleared");
   await ask("(시연용 샘플) 사용자 초대는 누가 할 수 있나요?", "", "ask_pending");
+
+  // 고객 화면(S3): 시연 테넌트의 임직원으로 문의창구·확정 FAQ. 운영자 콘솔이 아니라 고객이 보는 화면이다
+  const demoTenant = await runAs(ctxOperator(), () => db.tenant.findFirst({ where: { name: { startsWith: "시연 테넌트" } }, select: { id: true } }));
+  if (demoTenant) {
+    const mctx = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2, locale: "ko-KR" });
+    await mctx.addCookies([{ name: SESSION_COOKIE, value: signDevSession({ userId: "demo-member", email: "member@dev.local", role: "member", tenantId: demoTenant.id, expiresAt: Date.now() + 3600_000, provider: "dev" }), url: BASE, httpOnly: true, sameSite: "Lax" }]);
+    const mp = await mctx.newPage();
+    await mp.goto(`${BASE}/app`, { waitUntil: "networkidle" });
+    await mp.fill("textarea[name=question]", "(시연용 샘플) 관리자가 조직 단위로 켜고 끌 수 있는 기능이 있나요?");
+    await mp.click("main button[type=submit]");
+    await mp.waitForSelector("text=근거", { timeout: 20000 });
+    await prepare(mp);
+    await clip("app_ask", mp.locator("main h1"), cardOf(mp.getByText("근거", { exact: true }).first()), false, mp);
+    await mp.goto(`${BASE}/app/faq`, { waitUntil: "networkidle" });
+    await prepare(mp);
+    await clip("app_faq", mp.locator("main h1"), mp.locator("main [data-slot='card']").nth(1), false, mp);
+  } else {
+    console.log("시연 테넌트가 없어 고객 화면은 찍지 않았습니다.");
+  }
 } finally {
   await browser.close();
+  await closeDb();
   if (!keep) {
     run("scripts/dev/seed-docs-demo.mts", ["--clean"]);
     run("scripts/dev/seed-usage-demo.mts", ["--clean"]);

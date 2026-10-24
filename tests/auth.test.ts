@@ -198,7 +198,7 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
   });
   it("모든 page.tsx의 기본 export는 definePage·definePublicPage로 감싼다", () => {
     const pages = files.filter((f) => f.endsWith(`${path.sep}page.tsx`) || f.endsWith("/page.tsx"));
-    expect(pages.length).toBeGreaterThanOrEqual(11);
+    expect(pages.length).toBeGreaterThanOrEqual(14);
     for (const f of pages) expect(fs.readFileSync(f, "utf8"), `${rel(f)}: 게이트 없는 페이지`).toMatch(/export default (definePage|definePublicPage)\(/);
   });
   it("Route Handler(route.ts)는 공개 상태 확인 둘뿐이다(healthz·readyz, GET만) — 다른 것이 생기면 게이트 규칙을 먼저 정한다", () => {
@@ -217,6 +217,7 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
   // 역할 표: docs/API.md·AUTH.md와 같이 바꾼다. 선언된 역할이 이 표와 다르면 실패한다.
   const OP = ["cm_operator"];
   const ANY = ["member", "tenant_admin", "cm_operator"];
+  const ADMIN = ["tenant_admin", "cm_operator"];
   const EXPECTED_ACTIONS: Record<string, string[] | "public"> = {
     ingestPathAction: OP, uploadAction: OP, decomposeAction: OP, importQa76Action: OP, importOfficialAction: OP,
     approveAction: OP, rejectAction: OP, mergeAction: OP, bulkApproveAction: OP, assignPlanAction: OP,
@@ -225,9 +226,10 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
     createTenantAction: OP, registerKeyAction: OP, revokeKeyAction: OP, collectNowAction: OP, setGroupNameAction: OP,
     addMaskEntityAction: OP, retireMaskEntityAction: OP,
     startOffboardingAction: OP, confirmExportAction: OP, approveDeletionAction: OP, cancelOffboardingAction: OP,
+    tenantFaqAction: ADMIN, tenantDiscardInquiryAction: ADMIN,
     devLoginAction: "public", logoutAction: "public",
   };
-  const EXPECTED_PAGES: Record<string, string[] | "public"> = { "/": OP, "/ask": OP, "/assets": OP, "/contents": OP, "/insights": OP, "/review": OP, "/unresolved": OP, "/usage": OP, "/masking": OP, "/offboarding": OP, "/login": "public" };
+  const EXPECTED_PAGES: Record<string, string[] | "public"> = { "/": OP, "/ask": OP, "/assets": OP, "/contents": OP, "/insights": OP, "/review": OP, "/unresolved": OP, "/usage": OP, "/masking": OP, "/offboarding": OP, "/app": ANY, "/app/faq": ANY, "/app/admin": ADMIN, "/login": "public" };
 
   it("등록된 Server Action과 선언된 역할이 역할 표와 일치한다", async () => {
     await import("../src/app/actions");
