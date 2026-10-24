@@ -20,6 +20,7 @@
 - https://github.com/mattpocock/skills/tree/main/skills/productivity/grilling — grill-spec 스킬 원전
 
 ## 내부 참조
+- `storm_meeting_2026-10-26_brief.md` — 사이오닉 미팅 한 장 브리프(입장·보여줄 것·질문 10항목·뒤에 할 일) · `storm_poc_test_2026-10.md` — PoC 직접 테스트 기록 양식(S0-2, 계정 정보는 적지 않음)
 - `10_Claude영업/02_템플릿·스킬에셋/근거자료/` — QA 매핑·팩트체크
 - `10_Claude영업/02_템플릿·스킬에셋/회신템플릿/` — 답변서 문체
 - 스킬 `cmkr-ent-quote` — 검증된 가격 규칙(시효 태깅 기준으로 활용)
