@@ -1,8 +1,9 @@
-import { aiDecomposeHandler, alertsDailyHandler, alertsDispatchHandler, analyticsCollectHandler, docsCheckHandler, ingestParseHandler, retentionPurgeHandler, tenantDeleteHandler, tenantExportHandler } from "./handlers";
+import { aiDecomposeHandler, alertsDailyHandler, alertsDispatchHandler, analyticsCollectHandler, docsCheckHandler, docsIndexHandler, ingestParseHandler, retentionPurgeHandler, tenantDeleteHandler, tenantExportHandler } from "./handlers";
 import { JOB_TYPES, type JobHandler, type JobType } from "./types";
 
 export const HANDLERS: Record<JobType, JobHandler> = {
   "docs.check": docsCheckHandler,
+  "docs.index": docsIndexHandler,
   "analytics.collect": analyticsCollectHandler,
   "ai.decompose": aiDecomposeHandler,
   "ingest.parse": ingestParseHandler,

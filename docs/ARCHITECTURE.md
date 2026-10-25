@@ -87,7 +87,7 @@
 ## 5. 비동기 작업 (ADR-006)
 - `jobs(id, type, tenant_id, payload, status, attempts, run_at, locked_by, locked_until, last_error)`. 작업자는 `FOR UPDATE SKIP LOCKED`로 집어 가고 하트비트로 잠금을 연장한다.
 - **구현(B3)**: `src/lib/jobs/` — `queue.ts`(등록·집기·하트비트·완료·실패), `worker.ts`(집어서 실행, 하트비트, 재시도), `handlers.ts`·`registry.ts`(종류별 핸들러), `view.ts`(화면용 읽기). 진입점은 `scripts/worker.mts`(상시 또는 `--once`)와 `scripts/jobs-schedule.mts`.
-- 종류(구현): `docs.check`·`analytics.collect`·`ai.decompose`·`ingest.parse`·`alerts.dispatch`·`alerts.daily`·`retention.purge`(주 1회, KST 일요일)·`tenant.export`·`tenant.delete`(B6).
+- 종류(구현): `docs.check`·`docs.index`(ADR-014 ②: 변경된 공식 문서만 헤딩 청크 재생성, docs.check가 기준선·변경 뒤 등록 + 일 1회 안전망)·`analytics.collect`·`ai.decompose`·`ingest.parse`·`alerts.dispatch`·`alerts.daily`·`retention.purge`(주 1회, KST 일요일)·`tenant.export`·`tenant.delete`(B6).
 - 집기: 한 문장 `UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING`. 잠금 120초, 작업자가 30초마다 연장. 잠금이 만료된 `running`은 다른 작업자가 이어 받고(시도 횟수 +1), 재시도가 소진된 만료는 `failed`로 닫는다.
 - 재시도: 예외는 3회까지(대기 30초·2분·8분). 핸들러가 `ok:false`를 돌려주거나 `NonRetryableError`(키 거부·크레딧 없음·입력 오류)를 던지면 재시도 없이 `failed`. 오류 문구는 키 모양을 지우고 500자로 줄여 저장한다.
 - 중복 방지: 같은 `job_key`의 진행 중(`queued`·`running`) 작업은 하나(부분 유일 인덱스). 버튼 연타·스케줄과 수동 실행의 겹침을 막는다. 일 1회 스케줄은 "오늘(KST) 스케줄이 등록한 같은 종류·테넌트 작업이 이미 있으면 건너뜀".

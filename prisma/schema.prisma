@@ -243,9 +243,13 @@ model OfficialDoc {
   failCount   Int       @default(0) @map("fail_count") // 연속 수집 실패 횟수. 3회면 건너뜀 (RV-38)
   lastError   String?   @map("last_error")
   effectiveOn String?   @map("effective_on") // 약관류의 "Effective <날짜>" 문구 (RV-57)
+  indexedHash String?   @map("indexed_hash") // ADR-014 ②: 마지막으로 청크를 만든 본문 해시. content_hash와 다르면 docs.index 대상
+  indexedAt   DateTime? @map("indexed_at")
+  chunkCount  Int       @default(0) @map("chunk_count")
 
   embeddings OfficialDocEmbedding[]
   snapshots  OfficialDocSnapshot[]
+  chunks     OfficialDocChunk[]
   changes    OfficialDocChange[]
 
   @@map("official_docs")
@@ -326,6 +330,25 @@ model InsightSnapshot {
   at      DateTime @default(now())
 
   @@map("insight_snapshots")
+}
+
+/// ADR-014 ② 공식 문서 헤딩 청크(분류 C). tsv(생성 열)·trigram 인덱스는 마이그레이션 SQL에 있다(Prisma 스키마에 표현되지 않음, 정상).
+model OfficialDocChunk {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  docId       String   @map("doc_id") @db.Uuid
+  chunkIdx    Int      @map("chunk_idx")
+  headingPath String   @map("heading_path")
+  anchor      String?
+  text        String
+  textHash    String   @map("text_hash")
+  sourceHash  String   @map("source_hash") // 이 청크를 만든 문서 본문 해시
+  chars       Int
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  doc OfficialDoc @relation(fields: [docId], references: [id], onDelete: Cascade)
+
+  @@unique([docId, chunkIdx])
+  @@map("official_doc_chunks")
 }
 
 model OfficialDocEmbedding {

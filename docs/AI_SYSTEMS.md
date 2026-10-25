@@ -32,7 +32,7 @@
 5. 검수 통과 → contents(status=published, tenant_id NULL).
 
 ## 공식 문서 수집
-- **코퍼스(ADR-014, 2026-10-25 ① 완료)**: 발견 후보(`official_doc_candidates`)를 운영자가 자산 화면에서 채택하면 `official_docs`(코드 `S-###`, tier listed, watch)가 되고 즉시 기준선을 수집한다(`docs.check` 작업 `only`). 자동 분류(`classifyCandidate`)는 구역·키워드로 제안만. 다음: ② 헤딩 청크 `official_doc_chunks`·`docs.index` → ③ own 엔진 official Hit·등급 D → ④ Silver 자동 등록 → ⑤ 골든 20문항.
+- **코퍼스(ADR-014, 2026-10-25 ① 완료)**: 발견 후보(`official_doc_candidates`)를 운영자가 자산 화면에서 채택하면 `official_docs`(코드 `S-###`, tier listed, watch)가 되고 즉시 기준선을 수집한다(`docs.check` 작업 `only`). 자동 분류(`classifyCandidate`)는 구역·키워드로 제안만. ② 완료(2026-10-25): `chunk.ts`가 헤딩 섹션(≤1,200자, 코드 블록·표 보존)으로 나눠 `official_doc_chunks`(tsv·trigram)에 넣고 `docs.index` 작업이 변경 문서만 다시 만든다. 다음: ③ own 엔진 official Hit·등급 D → ④ Silver 자동 등록 → ⑤ 골든 20문항.
 - 허용 도메인 목록(support.claude.com, docs.claude.com, anthropic.com/trust 등)만.
 - 본문은 저장하되 사용자에게는 요약 + 링크만 노출. 원문 통째 표시 금지.
 - 변경 감지는 content_hash. 바뀐 문서를 인용한 공용 FAQ에 "재확인 필요" 표시.

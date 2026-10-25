@@ -22,7 +22,7 @@
 
 ## 공식 문서 코퍼스 (ADR-014, 2026-10-25 결정 Q119~Q131) — [adr/014](adr/014-공식-문서-코퍼스.md)
 - [x] ① 채택 흐름: 후보 → `official_docs`(S-###·listed·watch) + 분류 제안 + 즉시 기준선 수집 — 2026-10-25
-- [ ] ② 헤딩 청크 `official_doc_chunks`(분류 C, tsvector) + `docs.index` 작업(변경 문서만)
+- [x] ② 헤딩 청크 `official_doc_chunks`(분류 C, tsvector+trigram) + `docs.index` 작업(변경 문서만, 일 1회 안전망) — 2026-10-25
 - [ ] ③ own `search`의 official Hit(kind) + 수화 + 컨텍스트 Gold 8·공식 4 + 등급 D "공식 문서 발췌·당사 검수 전" + 발췌 300자
 - [ ] ④ D 등급 답 → `qa_candidates` 자동 등록(하루 20건)
 - [ ] ⑤ 골든 20문항(공식 픽스처 추가) 측정 → 임베딩 도입 판단(ADR-003)

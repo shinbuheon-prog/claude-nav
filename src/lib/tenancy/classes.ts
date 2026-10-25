@@ -37,6 +37,7 @@ export const RLS_CLASSES: Record<string, RlsClass> = {
   official_doc_snapshots: "C",
   official_doc_changes: "C",
   official_doc_candidates: "C",
+  official_doc_chunks: "C",
   model_prices: "C",
   mask_entities: "C",
   tenants: "D",

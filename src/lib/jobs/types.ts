@@ -1,5 +1,5 @@
 /** 비동기 작업 (ADR-006, B3). 새 작업 종류는 여기와 registry.ts, handlers.ts에 같이 추가한다. */
-export const JOB_TYPES = ["docs.check", "analytics.collect", "ai.decompose", "ingest.parse", "alerts.dispatch", "alerts.daily", "retention.purge", "tenant.export", "tenant.delete"] as const;
+export const JOB_TYPES = ["docs.check", "docs.index", "analytics.collect", "ai.decompose", "ingest.parse", "alerts.dispatch", "alerts.daily", "retention.purge", "tenant.export", "tenant.delete"] as const;
 export type JobType = (typeof JOB_TYPES)[number];
 
 /** 핸들러 결과. ok=false는 "처리했으나 실패"(재시도하지 않고 failed로 남김), 예외는 재시도 대상이다. 개인정보·질문 원문을 넣지 않는다. */

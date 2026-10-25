@@ -56,7 +56,7 @@ export async function enqueue(o: EnqueueInput): Promise<{ id: string; deduped: b
 }
 
 /** 일 1회 스케줄 등록: 오늘(KST) 이미 스케줄이 등록한 같은 종류·테넌트 작업이 있으면 건너뛴다. */
-export async function enqueueDaily(o: Pick<EnqueueInput, "type" | "tenantId" | "payload" | "key">, now = new Date()): Promise<{ id: string | null; skipped: boolean }> {
+export async function enqueueDaily(o: Pick<EnqueueInput, "type" | "tenantId" | "payload" | "key" | "runAt">, now = new Date()): Promise<{ id: string | null; skipped: boolean }> {
   const since = kstDayStart(now);
   const exists = await db.job.findFirst({ where: { type: o.type, tenantId: o.tenantId ?? null, createdBy: "schedule", createdAt: { gte: since } }, select: { id: true } });
   if (exists) return { id: exists.id, skipped: true };
@@ -67,6 +67,8 @@ export async function enqueueDaily(o: Pick<EnqueueInput, "type" | "tenantId" | "
 /** 스케줄러 진입점: 공식 문서 확인 1건 + 키가 등록된 테넌트마다 수집 1건. 전역 시스템 컨텍스트에서 호출한다. */
 export async function scheduleDaily(now = new Date()) {
   const docs = await enqueueDaily({ type: "docs.check", key: "docs.check" }, now);
+  // ADR-014 ②: 밀린 청크 인덱싱을 하루 한 번 잡는다(docs.check가 변경 뒤 등록하는 것과 별개의 안전망). 실행 시각은 확인 뒤가 되도록 10분 늦춘다
+  const index = await enqueueDaily({ type: "docs.index", key: "docs.index", runAt: new Date(now.getTime() + 10 * 60_000) }, now);
   const keys = await db.analyticsKey.findMany({ where: { status: { not: "revoked" } }, select: { tenantId: true } });
   const collects = [];
   for (const k of keys) collects.push(await enqueueDaily({ type: "analytics.collect", tenantId: k.tenantId, key: `analytics.collect:${k.tenantId}` }, now));
@@ -74,7 +76,7 @@ export async function scheduleDaily(now = new Date()) {
   // 보존 소거는 주 1회(KST 일요일)
   const sunday = new Date(now.getTime() + KST_OFFSET_MS).getUTCDay() === 0;
   const purge = sunday ? await enqueueDaily({ type: "retention.purge", key: "retention.purge" }, now) : null;
-  return { docs, collects, summary, purge };
+  return { docs, index, collects, summary, purge };
 }
 
 /** 잠금이 만료됐고 재시도도 남지 않은 작업을 실패로 닫는다. */

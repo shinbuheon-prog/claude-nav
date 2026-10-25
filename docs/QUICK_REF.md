@@ -65,6 +65,7 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 | `review/approval.ts` | 승인·반려·병합·일괄 승인 (Silver → Gold), 비슷한 Q&A 조회 | 검수 큐 |
 | `inquiry/resolve.ts` | 미해결 질문 해소 3종, 사람 판정 | 미해결 질문, 문의 테스트 |
 | `ask/*` | F1 문의창구: 정규화, 검색, 생성, 인용 검증, 공식 근거 연결 | 문의 테스트 |
+| `docs/chunk.ts` · `docs/index.ts` | ADR-014 ②: 헤딩 기준 청크 분할(순수)·`official_doc_chunks` 인덱싱(멱등, indexed_hash) | 작업 docs.index |
 | `docs/adopt.ts` | 공식 문서 후보 채택(ADR-014 ①): 분류 제안·S-### 코드·docs.check(only) 등록 | 자산 |
 | `answer/*` | S1 답변 엔진: 인터페이스(types), own·fake 어댑터, 테넌트별 선택(registry, `answer.engine`), 공통 인용 검증·캐시 키(validate). storm은 S2 | 문의·테넌트 설정 |
 | `tenant/settings.ts` | 운영자 테넌트 설정(엔진·AI 월 상한) 읽기·쓰기, 감사 기록 | /tenants |

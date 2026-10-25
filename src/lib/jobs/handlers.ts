@@ -2,6 +2,8 @@ import { humanizeAiError } from "../ai/errors";
 import { AiLimitError, AiUnavailableError } from "../ai/types";
 import { collectTenant } from "../analytics/collect";
 import { checkOfficialDocs, citedInSections } from "../docs/check";
+import { indexPending } from "../docs/index";
+import { enqueue } from "./queue";
 import { createDailySummary } from "../alerts/daily";
 import { dispatchPending } from "../alerts";
 import { decomposeAsset, parseAsset } from "../ingest/ingest";
@@ -16,6 +18,12 @@ import { NonRetryableError, type JobHandler } from "./types";
  * 멱등이어야 한다(재시도·잠금 만료 후 재실행). 결과 요약에는 개인정보·질문 원문을 넣지 않는다.
  */
 
+/** ADR-014 ②: 확인 결과에 기준선·변경이 있으면 청크 인덱싱 작업을 등록한다(변경 문서만, 멱등). 진행 중인 것이 있으면 겹치지 않는다(job_key). */
+export async function enqueueIndexIfNeeded(report: { baselines: unknown[]; changed: unknown[] }): Promise<{ id: string; deduped: boolean } | null> {
+  if (!report.baselines.length && !report.changed.length) return null;
+  return enqueue({ type: "docs.index", key: "docs.index", actor: "docs.check" });
+}
+
 /** 공식 문서 변경 확인 + 일별 지표 스냅샷 (RV-42). 전 테넌트 대상. 문서 실패는 확인기가 연속 횟수로 관리하므로 재시도하지 않고 failed로 알린다. */
 export const docsCheckHandler: JobHandler = async (job) => {
   const force = job.payload.force === true;
@@ -28,11 +36,21 @@ export const docsCheckHandler: JobHandler = async (job) => {
   if (report.discovery) parts.push(report.discovery.error ? `신규 후보 조회 실패(${report.discovery.error})` : `신규 후보 +${report.discovery.added}`);
   parts.push(`스냅샷 ${snap.day}`);
   const failedCodes = report.failed.map((f) => f.code);
+  const idx = await enqueueIndexIfNeeded(report);
+  if (idx) parts.push(idx.deduped ? "청크 인덱싱 대기 중" : "청크 인덱싱 등록");
   return {
     ok: report.failed.length === 0,
     summary: parts.join(" · ") + (failedCodes.length ? ` — 실패: ${failedCodes.join(", ")}` : ""),
     data: { checked: report.checked, changed: report.changed.map((c) => c.code), failed: failedCodes, skipped: report.skipped },
   };
+};
+
+/** 공식 문서 헤딩 청크 인덱싱 (ADR-014 ②). content_hash ≠ indexed_hash인 문서만. payload.docIds로 좁힐 수 있다. 문서 단위 실패는 보고에 남기고 작업은 성공으로 끝낸다(다음 실행이 다시 집는다). */
+export const docsIndexHandler: JobHandler = async (job) => {
+  const only = Array.isArray(job.payload.docIds) ? (job.payload.docIds as unknown[]).filter((x): x is string => typeof x === "string").slice(0, 500) : undefined;
+  const r = await indexPending(only);
+  const chunks = r.indexed.reduce((a, x) => a + x.chunks, 0);
+  return { ok: r.failed.length === 0, summary: `대상 ${r.candidates}건 · 인덱싱 ${r.indexed.length}건(청크 ${chunks}) · 건너뜀 ${r.skipped} · 실패 ${r.failed.length}`, data: { candidates: r.candidates, indexed: r.indexed.length, chunks, failed: r.failed.length } };
 };
 
 /** Analytics 수집 (F3-67). 테넌트 하나. 키 거부·연속 실패 건너뜀은 재시도해도 소용없어 failed로 알린다. */

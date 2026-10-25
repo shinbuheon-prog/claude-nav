@@ -13,6 +13,7 @@ PostgreSQL 하나에 테넌트 데이터·콘텐츠·벡터를 둔다. RLS로 �
 - **B5 완료(2026-10-18)**: `mask_entities`(분류 C, 31번째 아님 — 총 31개 테이블, 정책 124개)가 마이그레이션 `b5_mask_entities`에 있다. 활성 이름의 대소문자 무시 유일 인덱스는 부분·표현식 인덱스라 Prisma 스키마에 나타나지 않는다(정상). `assets.s3_key`는 이제 객체 저장소 키다(과거 행에는 로컬 경로가 남아 있을 수 있으나 읽지 않는다).
 - **B6 완료(2026-10-18)**: `alerts`(분류 E, 알림 발신함 — 테넌트 FK 없이 참조만)와 `data_exports`(분류 B, 오프보딩 요청·증빙 — 테넌트 FK는 `SET NULL`이라 테넌트가 삭제돼도 증빙 행이 남음)가 마이그레이션 `b6_alerts_offboarding`에 있고, 총 33개 테이블·정책 132개다. 트리거 `guard_delete_approval`이 삭제 요청의 `approved` 전환을 운영자 역할로만 허용한다(P2).
 - **S1 완료(2026-10-24)**: 마이그레이션 `s1_answer_engine` — `tenant_entitlements.value_text`(문자열 값, `answer.engine` = own | storm; `value_int`는 NULL 허용)와 `inquiries.engine`(답한 엔진, 기본 own). 분류는 그대로(D·B), expand만이라 파괴적 변경 없음. 총 33개 테이블·132 정책 변동 없음.
+- **ADR-014 ② 완료(2026-10-25)**: 마이그레이션 `c2_official_doc_chunks` — `official_doc_chunks`(분류 C: 읽기 모두·쓰기 운영자/시스템; doc_id+chunk_idx 유일, `tsv` 생성 열 GIN, text·heading_path trigram GIN — 생성 열·GIN은 Prisma 스키마에 표현되지 않음, 정상)와 `official_docs.indexed_hash·indexed_at·chunk_count`. 총 34개 테이블·136 정책.
 
 ## Schema Overview (현재)
 | 영역 | 테이블 | 메모 |

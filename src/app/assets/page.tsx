@@ -37,7 +37,7 @@ async function AssetsPageImpl() {
   }
 
   const [docs, cands, candTotal, changeCounts] = await Promise.all([
-    db.officialDoc.findMany({ orderBy: { code: "asc" }, select: { id: true, code: true, title: true, url: true, watch: true, lastFetched: true, failCount: true, lastError: true, effectiveOn: true } }),
+    db.officialDoc.findMany({ orderBy: { code: "asc" }, select: { id: true, code: true, title: true, url: true, watch: true, lastFetched: true, failCount: true, lastError: true, effectiveOn: true, chunkCount: true, indexedHash: true, contentHash: true } }),
     listCandidatesForAdoption(),
     db.officialDocCandidate.count({ where: { status: "new" } }),
     db.officialDocChange.groupBy({ by: ["docId"], _count: { _all: true } }),
@@ -109,6 +109,7 @@ async function AssetsPageImpl() {
                     <td>
                       {!d.watch ? <Badge variant="outline">고정 근거(감시 안 함)</Badge> : d.failCount >= MAX_FAILS ? <Badge variant="destructive">건너뜀</Badge> : d.failCount > 0 ? <Badge variant="secondary">실패 {d.failCount}회</Badge> : d.lastFetched ? <Badge>정상</Badge> : <Badge variant="secondary">미수집</Badge>}
                       {d.effectiveOn ? <span className="ml-1 text-muted-foreground">발효 {d.effectiveOn}</span> : null}
+                      {d.contentHash ? <span className="ml-1 text-muted-foreground" title="ADR-014 ② 헤딩 청크">청크 {d.chunkCount}{d.indexedHash !== d.contentHash ? " (인덱싱 대기)" : ""}</span> : null}
                     </td>
                   </tr>
                 ))}
