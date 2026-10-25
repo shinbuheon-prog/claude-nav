@@ -138,7 +138,7 @@
 - 공통 파사드 `src/lib/ask/ask.ts`: 엔진 선택 → 캐시(키에 엔진 포함) → `search` → **수화**(`retrieveByIds`, 현재 RLS 컨텍스트로 다시 읽어 남의 테넌트 id는 버림) → 직반환 → `generate` → `groundSentences` → 저장(`inquiries.engine`).
 - 폴백 없음(Q112): 설정된 엔진을 쓸 수 없으면 `engine_unavailable`로 "확인 필요", 감사 `inquiry.engine_unavailable`, 일일 요약에 건수. storm 어댑터·`storm.sync`/`storm.purge` 작업은 S2.
 - 운영자 설정 `/tenants`(엔진·AI 월 상한, 승인 행위 → `audit_events(tenant.entitlement)`). 골든 하네스 `npm run golden`(docs/golden/README.md).
-- **공식 문서 코퍼스(ADR-014 ③)**: `Hit.kind = gold | official`. own `search`는 `retrieve`(Gold) + `retrieveOfficial`(청크)을 함께 반환, 공통 층은 `retrieveByIds`·`retrieveOfficialByIds`로 kind별 수화. 직반환은 Gold만, 컨텍스트 Gold 8 + 공식 4, 공식 청크만 인용하면 등급 D·안내 문구, 출처는 발췌 300자+링크(전체 본문 미노출), 청크 교체 시 캐시 무효.
+- **공식 문서 코퍼스(ADR-014 ③)**: `Hit.kind = gold | official`. own `search`는 `retrieve`(Gold) + `retrieveOfficial`(청크)을 함께 반환, 공통 층은 `retrieveByIds`·`retrieveOfficialByIds`로 kind별 수화. 직반환은 Gold만, 컨텍스트 Gold 8 + 공식 4, 공식 청크만 인용하면 등급 D·안내 문구, 출처는 발췌 300자+링크(전체 본문 미노출), 청크 교체 시 캐시 무효. ④: D 등급 답은 `src/lib/answer/autocandidate.ts`가 전역 시스템 컨텍스트로 공용 `qa_candidates`에 자동 등록(상한·중복·감사), 검수 큐에 "문의창구 자동 후보" 배지와 공식 근거 링크.
 
 ## 7. 설정 계층
 | 층 | 예 | 위치 |

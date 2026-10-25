@@ -57,7 +57,10 @@ export function codesForQuestion(qNums: number[], chapter: number, index: { code
 
 export async function resolveOfficialRefs(storedQuestion: string, chapter: number, explicit: string[], meta?: unknown): Promise<string[]> {
   if (explicit.length) return [...new Set(explicit)];
-  const m = (meta ?? {}) as { qNums?: unknown };
+  const m = (meta ?? {}) as { qNums?: unknown; auto?: { refs?: { code?: string | null }[] } };
+  // ADR-014 ④: 문의창구가 공식 문서 발췌로 만든 자동 후보는 그 문서 코드를 공식 근거 기본값으로 쓴다
+  const autoCodes = (m.auto?.refs ?? []).map((r) => r.code).filter((c): c is string => typeof c === "string" && c.length > 0);
+  if (autoCodes.length) return [...new Set(autoCodes)];
   const qNums = Array.isArray(m.qNums) && m.qNums.every((n) => Number.isInteger(n)) ? (m.qNums as number[]) : parseQNums(storedQuestion);
   if (!qNums.length) return [];
   const index = await db.officialDoc.findMany({ where: { code: { not: null } }, select: { code: true, relatedQ: true } });

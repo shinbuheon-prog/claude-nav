@@ -98,7 +98,7 @@ async function ReviewPageImpl({ searchParams }: { searchParams: Promise<{ asset?
             articleType: c.articleType,
             audience: c.audience,
             appliesTo: c.appliesTo,
-            meta: (c.meta as { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null; internalRefsRemoved?: string[] } | null) ?? null,
+            meta: (c.meta as { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null; internalRefsRemoved?: string[]; auto?: { source: string; inquiryId: string; refs: { code: string | null; headingPath: string; url: string; docTitle: string }[] } } | null) ?? null,
           }}
           similar={similar.map((s) => ({ id: s.id, title: s.title, sim: Number(s.sim) }))}
         />

@@ -11,6 +11,7 @@ import { pendingByContent } from "../docs/reconfirm";
 import { engineFor, resolveEngineName } from "../answer/registry";
 import { EngineUnavailableError, type AnswerEngine, type EngineContext } from "../answer/types";
 import { buildCacheKey, groundSentences } from "../answer/validate";
+import { registerOfficialCandidate } from "../answer/autocandidate";
 
 export type Citation = {
   n: number; contentId: string; title: string; filename?: string; pageNo?: number; validFrom: string | null;
@@ -197,6 +198,17 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     const saved = await db.inquiry.create({
       data: { question, cacheKey: key, engine: engineName, answerMd: answer, citations: citations as object[], stage: "generated", candidates: candidateLog, status: "answered", tokensIn: g.tokensIn, tokensOut: g.tokensOut, costUsd: g.usd },
     });
+    // ADR-014 ④: 공식 문서 발췌만 근거로 한 답(등급 D)은 Silver 후보로 자동 등록 → 검수 뒤 Gold. 실패해도 답변은 그대로 돌려준다
+    if (citations.length && citations.every((c) => c.kind === "official")) {
+      try {
+        await registerOfficialCandidate({
+          question, cacheKey: key, answer: v.sentences.map((s) => s.text).join(" "), inquiryId: saved.id, tenantId: ctx.tenantId,
+          refs: used.map((c) => ({ code: c.docCode ?? null, headingPath: c.headingPath ?? c.title, url: c.url ?? "", docTitle: c.sourceRefs[0]?.filename ?? "" })),
+        });
+      } catch (e) {
+        log.warn("auto_candidate.failed", { errorName: e instanceof Error ? e.name : "Error" });
+      }
+    }
     return finish({ inquiryId: saved.id, stage: "generated", engine: engineName, answer, citations, candidates: candidateLog, tokensIn: g.tokensIn, tokensOut: g.tokensOut, usd: g.usd, reason: dropNote }, citations, plan);
   } catch (e) {
     // 한도에 닿으면 호출하지 않고 "확인 필요"로만 돌려보낸다(ADR-010). 오류가 아니라 정상 동작이다

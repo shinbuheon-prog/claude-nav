@@ -17,7 +17,7 @@ type Candidate = {
   needsValidityTag: boolean; validityHints: string[]; maskHints: { type: string; value: string }[]; source: string; docDate: string;
   batch: "bulk" | "check" | "hold";
   articleType: string; audience: string; appliesTo: string[];
-  meta: { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null; internalRefsRemoved?: string[] } | null;
+  meta: { qNums?: number[]; verdict?: string; draftBy?: string | null; reviewNote?: string | null; internalRefsRemoved?: string[]; auto?: { source: string; inquiryId: string; refs: { code: string | null; headingPath: string; url: string; docTitle: string }[] } } | null;
 };
 
 const BATCH_BADGE: Record<Candidate["batch"], { label: string; variant: "default" | "secondary" | "destructive" }> = {
@@ -43,7 +43,7 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
         {c.maskHints.length > 0 && <Badge variant="destructive">마스킹 후보 {c.maskHints.length}</Badge>}
         {c.docDate && <span className="text-muted-foreground">문서 날짜 {c.docDate}</span>}
         {c.meta?.qNums?.length ? <Badge variant="outline">원 문항 Q{c.meta.qNums.join(",")}{c.meta.verdict ? ` ${c.meta.verdict}` : ""}</Badge> : null}
-        {c.meta?.draftBy && <Badge>질문 AI 초안 — 검수 필요</Badge>}
+        {c.meta?.auto ? <Badge title="문의창구가 공식 문서 발췌만 근거로 답한 질문(등급 D). 승인하면 공용 Gold가 되고 다음부터 직반환·A 등급 (ADR-014 ④)">문의창구 자동 후보 — 공식 문서 발췌</Badge> : c.meta?.draftBy && <Badge>질문 AI 초안 — 검수 필요</Badge>}
         <Badge variant={BATCH_BADGE[c.batch].variant}>{BATCH_BADGE[c.batch].label}</Badge>
       </CardHeader>
       <CardContent>
@@ -52,6 +52,12 @@ export function ReviewCard({ candidate: c, similar }: { candidate: Candidate; si
           <div className="space-y-2">
             <label className="text-xs text-muted-foreground">질문 {c.question.startsWith("[질문 복원 필요]") && <span className="text-destructive">— 원문에 질문 문장이 없습니다. 답을 보고 고객 질문을 써 주세요.</span>}</label>
             <Textarea name="question" defaultValue={c.question} rows={2} />
+            {c.meta?.auto?.refs?.length ? (
+              <p className="text-xs text-muted-foreground">
+                근거 공식 문서: {c.meta.auto.refs.map((r, i) => <a key={i} className="mr-2 underline" href={r.url} target="_blank" rel="noreferrer">{r.code ? `${r.code} ` : ""}{r.docTitle} › {r.headingPath.split(" > ").slice(-1)[0]}</a>)}
+                — 승인 시 이 코드가 공식 근거 기본값이 됩니다
+              </p>
+            ) : null}
             {c.meta?.reviewNote && <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-xs text-amber-900">검수 메모: {c.meta.reviewNote}</p>}
             <label className="text-xs text-muted-foreground">답 {c.maskHints.length > 0 && (
               <button type="button" className="ml-2 underline" onClick={() => setUseMasked((v) => !v)}>{useMasked ? "원문 보기" : "마스킹본 보기"}</button>

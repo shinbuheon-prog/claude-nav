@@ -7,6 +7,7 @@ import { indexPending } from "../src/lib/docs/index";
 import { setFakeResponder } from "../src/lib/ai/providers/fake";
 import { setFakeEngineScenario } from "../src/lib/answer/fake";
 import { setTenantEngine } from "../src/lib/answer/registry";
+import { AUTO_ASSET_NAME, AUTO_SOURCE } from "../src/lib/answer/autocandidate";
 import { __setTestContext, closeDb, ctxOperator, ctxSystem, ctxTenant, db, runAs } from "../src/lib/tenancy";
 
 /**
@@ -41,6 +42,8 @@ describe.skipIf(!enabled)("공식 문서 청크를 두 번째 소스로: 실제 
       await db.auditEvent.deleteMany({ where: { tenantId: { in: ids } } });
       await db.tenant.deleteMany({ where: { id: { in: ids } } });
       await db.job.deleteMany({ where: { type: "docs.index", createdBy: "docs.check", status: "queued" } });
+      await db.qaCandidate.deleteMany({ where: { question: { contains: TAG } } });
+      await db.auditEvent.deleteMany({ where: { action: "inquiry.auto_candidate", diff: { path: ["refs"], array_contains: [CODE] } } });
     });
   }
   beforeAll(async () => {
@@ -81,6 +84,46 @@ describe.skipIf(!enabled)("공식 문서 청크를 두 번째 소스로: 실제 
     expect(r.citations[0].url).toContain("99999201");
     expect(r.notice).toContain("공식 문서 발췌만 근거로 한 답변");
     expect(r.candidates.some((c) => c.kind === "official")).toBe(true);
+  });
+
+  it("④ D 등급 답은 Silver 후보로 자동 등록된다: 공용·공식 근거 refs·마스킹/시효 감지, 같은 질문은 하루 1회 (Q126)", async () => {
+    await runAs(ctxOperator(), () => setTenantEngine(tenantId, "own", "test"));
+    setFakeResponder((req) => { const n = Number(req.user.match(/\[(\d+)\] 공식 문서 발췌/)?.[1] ?? 1); return { toolInput: { unanswerable: false, confidence: 0.8, sentences: [{ text: "감사 로그는 180일 보관되며 CSV로 내보냅니다.", cites: [n] }] }, tokensIn: 100, tokensOut: 20 }; });
+    const q = `${TAG} audit log retention export`;
+    const r = await runAs(member(), () => ask(q));
+    expect(r.tier).toBe("D");
+    const cands = await runAs(ctxOperator(), () => db.qaCandidate.findMany({ where: { question: q }, include: { asset: true } }));
+    expect(cands).toHaveLength(1);
+    const c = cands[0];
+    expect(c.tenantId).toBeNull();
+    expect(c.asset.filename).toBe(AUTO_ASSET_NAME);
+    const meta = c.meta as { draftBy: string; auto: { source: string; inquiryId: string; refs: { code: string | null }[] } };
+    expect(meta.draftBy).toBe("claude");
+    expect(meta.auto.source).toBe(AUTO_SOURCE);
+    expect(meta.auto.inquiryId).toBe(r.inquiryId);
+    expect(meta.auto.refs.map((x) => x.code)).toContain(CODE);
+    expect(c.needsValidityTag).toBe(true); // "180일"은 시효 힌트
+    // 같은 정규화 질문을 다시 물으면 캐시가 답하고, 캐시가 아니어도 하루 1회라 후보는 늘지 않는다
+    await runAs(ctxOperator(), async () => { await db.inquiry.deleteMany({ where: { question: q } }); });
+    const again = await runAs(member(), () => ask(q));
+    expect(again.tier).toBe("D");
+    expect(await runAs(ctxOperator(), () => db.qaCandidate.count({ where: { question: q } }))).toBe(1);
+    expect(await runAs(ctxOperator(), () => db.auditEvent.count({ where: { action: "inquiry.auto_candidate", targetId: c.id } }))).toBe(1);
+  });
+
+  it("④ 하루 상한에 닿으면 등록하지 않는다(답변은 그대로)", async () => {
+    const prev = process.env.AUTO_CANDIDATE_DAILY_CAP;
+    process.env.AUTO_CANDIDATE_DAILY_CAP = "1"; // 앞 테스트가 오늘 1건을 썼다
+    try {
+      await runAs(ctxOperator(), () => setTenantEngine(tenantId, "own", "test"));
+      setFakeResponder((req) => { const n = Number(req.user.match(/\[(\d+)\] 공식 문서 발췌/)?.[1] ?? 1); return { toolInput: { unanswerable: false, confidence: 0.8, sentences: [{ text: "감사 로그 보관 기간 설명.", cites: [n] }] }, tokensIn: 100, tokensOut: 20 }; });
+      const q = `${TAG} audit logs retention cap`;
+      const r = await runAs(member(), () => ask(q));
+      expect(r.tier).toBe("D");
+      expect(await runAs(ctxOperator(), () => db.qaCandidate.count({ where: { question: q } }))).toBe(0);
+    } finally {
+      if (prev === undefined) delete process.env.AUTO_CANDIDATE_DAILY_CAP; else process.env.AUTO_CANDIDATE_DAILY_CAP = prev;
+    }
   });
 
   it("fake 엔진이 official Hit를 주면 공통 층이 같은 규칙으로 수화·검증한다 (Q123)", async () => {
