@@ -28,6 +28,12 @@
 - [x] ⑤ 골든 20문항(공식 픽스처 3건·질문 10) 측정 — 2026-10-25: Gold @1 10/11, 공식(영어) @1 4/4, 공식(한국어) @1 1/4·미검출 3 → 판단 자료 `docs/golden/EMBEDDING_DECISION_2026-10-25.md`(권장: 어휘 사전 먼저, 임베딩은 DN-4 뒤 Cohere multilingual) → **A안 적용 후 공식(한국어) @5 4/4·미검출 0, 20/20 동일**. 임베딩은 54문항 확장 뒤 재측정
 - [ ] 2단계(§9-4·§9-10 뒤): 임베딩(`AiProvider.embed`, DN-4), claude.com 가격·마케팅, trust center·academy·PDF
 
+## 일본 사례(Cortex) 종합 반영 후보 (2026-10-25, 결정 대기 Q132~Q136) — [JP_CASES_SYNTHESIS.md](JP_CASES_SYNTHESIS.md)
+- [ ] F11 고객사 운영 컨텍스트: 테넌트별 결정·용어·담당자·규칙 레코드(출처·일자·supersede), 생성 컨텍스트 최우선 주입, 용어집 → 테넌트별 검색어 확장
+- [ ] F12 ① Gold Markdown+frontmatter 내보내기(v1) ② 읽기 전용 MCP 서버로 Claude Enterprise·Claude Code 연결(v2)
+- [ ] 영업 덱: 도입 검토 질문 5·절차 5단계(Cortex KR 자료 틀), PRD §2-2에 연속성(인수인계) 행
+- [ ] v2: 채널 질문 수집(Slack/Teams), /insights 근거 경로 뷰
+
 ## STORM 연동 고도화 (2026-10-23 제안, 결정 대기 Q99~Q107) — [STORM_DIRECTION.md](STORM_DIRECTION.md)
 사이오닉AI가 당사 설계안으로 STORM 위에 파트너 PoC를 만들었다. 권장 방향은 **답변 엔진 추상화 + 2트랙(own·storm, 테넌트별 선택)**이며, 당사 고유 영역(사람 승인·공식 문서 감시·Analytics·과금)은 그대로 둔다.
 - [ ] S0 미팅 전(10/26·27): 결정 Q99~Q107, PoC 직접 테스트 기록, 미팅 질문지 10항목

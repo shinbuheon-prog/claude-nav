@@ -17,7 +17,7 @@ const WHITE = "FFFFFF", TXT = "D6DEE8", DIM = "8FA3B8", LINE = "24354F";
 const F = "Noto Sans KR";
 const W = 13.32, H = 7.5, MX = 0.72;
 const LOGO = "C:/Users/shin.buheon/Desktop/10_Claude영업/02_템플릿·스킬에셋/브랜드/logo_white.png";
-const TOTAL = 10;
+const TOTAL = 11;
 const FOOT = "Claude 도입 네비게이터 · 고객 소개 자료(시연 버전) · Classmethod Korea · 구현 상태는 슬라이드마다 표시합니다";
 const NB = (t) => (typeof t === "string" ? t.replace(/(\d)(?=\d)/g, "$1⁠").replace(/(\d)(시트|개월|명|원|일|회|종|건|%)/g, "$1⁠$2") : t);
 const STATE = {
@@ -229,7 +229,33 @@ const STATE_ITEM = Object.fromEntries(STATUS.items.map((i) => [i.id, i]));
 
 // ───────── 9. 상태 표 ─────────
 {
-  const s = slide("08 · 제공 범위", "지금 보여 드릴 수 있는 것과 앞으로 만들 것", "기준일 " + STATUS.asOf.replace(/-/g, ".") + " · 상태는 구현이 바뀔 때마다 갱신합니다");
+  // 08 · 활용 방법별 기대 효과 — 보장이 아니라 "어떻게 쓰느냐"에 따른 기대. 숫자는 목표·추정이며 파일럿에서 함께 측정 (PRD §2-2, P5)
+  const s = slide("08 · 기대 효과", "어떻게 쓰느냐에 따라 달라지는 기대 효과", "유료 옵션으로 제공합니다(라이선스와 별도 구독). 효과를 보장하지 않고, 활용 방법별 기대 효과와 그것을 재는 지표를 함께 드립니다.", ["demo"]);
+  const rows = [
+    ["사내 질문을 확정 FAQ·문의창구가 먼저 답하게", "담당자에게 가는 반복 문의가 줄고, 임직원은 출처 있는 답을 바로 받습니다", "미해결 비율 · 답변 제공률 · 담당자 확인 대기 건수", "목표 담당자 문의 50% 감소 — 설계 목표", GREEN],
+    ["같은 질문은 재사용(캐시·직반환)", "AI를 다시 부르지 않아 질문당 비용이 0에 가깝고 답이 일관됩니다", "직반환·캐시 비율 · 월 AI 비용", "비율은 파일럿 실측", GREEN],
+    ["반복 정형 업무를 앱·Skill로 전환", "실행 때마다 AI를 부르지 않아 토큰이 쌓이지 않고 산출물이 표준화됩니다", "전환 전후 월 토큰·비용 비교", "전환 가능한 업무 비중에 따라 다름", GOLD],
+    ["공식 문서 변경을 자동 추적", "단가·한도·기능 변경을 놓쳐 생기는 오안내가 줄고, 바뀐 것만 확인합니다", "재확인 처리 건수·소요일 · 시효 초과 0건", "변경 빈도에 비례", CYAN],
+    ["사용량·시트를 대시보드로", "미사용 시트와 부서별 편차가 보여 갱신·재배분 판단이 빨라집니다", "시트 사용률 · 미사용 시트 · 부서별 비용", "실키 연동 전 가상 데이터 시연", CYAN],
+  ];
+  const Y = 1.95, RH = 0.72, cols = [3.2, 3.9, 3.0, 1.78];
+  const X = [MX, MX + cols[0], MX + cols[0] + cols[1], MX + cols[0] + cols[1] + cols[2]];
+  ["활용 방법", "기대 효과", "재는 지표 (제품이 자동 집계)", "수치의 성격"].forEach((h, i) => s.addText(h, { x: X[i] + 0.12, y: Y, w: cols[i] - 0.24, h: 0.3, fontFace: F, fontSize: 10, bold: true, color: CYAN }));
+  s.addShape("rect", { x: MX, y: Y + 0.32, w: W - 2 * MX, h: 0.01, fill: { color: LINE } });
+  rows.forEach((r, k) => {
+    const y = Y + 0.4 + k * RH;
+    s.addShape("rect", { x: MX, y, w: W - 2 * MX, h: RH - 0.08, fill: { color: k % 2 ? "0D1727" : CARD }, line: { color: LINE, width: 0.5 } });
+    s.addShape("rect", { x: MX, y, w: 0.06, h: RH - 0.08, fill: { color: r[4] } });
+    s.addText(NB(r[0]), { x: X[0] + 0.14, y, w: cols[0] - 0.26, h: RH - 0.08, fontFace: F, fontSize: 10.5, bold: true, color: WHITE, valign: "middle" });
+    s.addText(NB(r[1]), { x: X[1] + 0.12, y, w: cols[1] - 0.24, h: RH - 0.08, fontFace: F, fontSize: 9.5, color: TXT, valign: "middle", lineSpacingMultiple: 1.15 });
+    s.addText(NB(r[2]), { x: X[2] + 0.12, y, w: cols[2] - 0.24, h: RH - 0.08, fontFace: F, fontSize: 9.5, color: TXT, valign: "middle", lineSpacingMultiple: 1.15 });
+    s.addText(NB(r[3]), { x: X[3] + 0.12, y, w: cols[3] - 0.24, h: RH - 0.08, fontFace: F, fontSize: 9, color: GOLD, valign: "middle", lineSpacingMultiple: 1.15 });
+  });
+  point(s, "숫자는 모두 목표 또는 추정입니다. 파일럿에서 제품이 같은 지표를 자동으로 재고, 실측값이 나온 뒤에만 실적으로 말씀드립니다.", 6.05);
+}
+
+{
+  const s = slide("09 · 제공 범위", "지금 보여 드릴 수 있는 것과 앞으로 만들 것", "기준일 " + STATUS.asOf.replace(/-/g, ".") + " · 상태는 구현이 바뀔 때마다 갱신합니다");
   const order = ["demo", "building", "roadmap"];
   const rows = [[
     { text: "상태", options: { fontFace: F, fontSize: 10.5, bold: true, color: CYAN, fill: { color: DEEP } } },
@@ -252,7 +278,7 @@ const STATE_ITEM = Object.fromEntries(STATUS.items.map((i) => [i.id, i]));
 
 // ───────── 10. 다음 단계 ─────────
 {
-  const s = slide("09 · 다음 단계", "파일럿으로 시작하는 방법", "작게 시작해서, 고객사 질문으로 지식을 채워 갑니다");
+  const s = slide("10 · 다음 단계", "파일럿으로 시작하는 방법", "작게 시작해서, 고객사 질문으로 지식을 채워 갑니다");
   cards(s, [
     { accent: CYAN, tag: "1", title: "도입 현황 확인", body: "사용 중인 플랜·시트 규모, 자주 받는 질문, 이미 가진 자료를 함께 정리합니다.", fs: 11.5 },
     { accent: GREEN, tag: "2", title: "파일럿 범위 정하기", body: "먼저 채울 질문 영역과 대상(관리자·임직원)을 정하고, 마스킹 대상을 확정합니다.", fs: 11.5 },
