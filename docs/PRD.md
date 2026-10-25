@@ -232,6 +232,28 @@ Goal·목적·목표·고객 가치 네 축(V1 확정 지식 · V2 구축 프로
 ### F10. 익명 벤치마크 (수익 ③, v2)
 - 고객사 N≥5 이후. 업종별 Skill·커넥터 채택률, FAQ 빈도, 미사용 시트 비율을 익명 집계해 각 테넌트에 "업종 대비 위치"로 보여준다. 동의 문안과 최소 N은 §9-5.
 
+### F11. 고객사 운영 컨텍스트 — 결정·용어·담당자·규칙 (2026-10-25, ADR-015)
+Cortex의 4구획(JP_CASES_SYNTHESIS C1)을 **Claude 도입·운영**에 맞춘 테넌트별 컨텍스트 층. Gold FAQ와 달리 검색 후보가 아니라 **답변 생성의 전제**(사내 컨텍스트 블록)이자 **검색 확장 사전**(용어)이다.
+| # | 결정 | 내용 |
+|---|---|---|
+| F11-1 | 범위 | v1: 용어(glossary)·규칙(rule) → v1 후반: 결정(decision)·담당자(member). Q132 |
+| F11-2 | 저장 | `tenant_context_records`(분류 B). kind·title·body_md·synonyms[]·english[](용어)·status active/superseded·supersedes·source_refs·effective_from·created_by. Q137·Q141 |
+| F11-3 | 권한·게이트 | 관리자 작성·개정(/app/admin), 임직원 읽기, 운영자 읽기·수정(감사). 길이·이메일/전화·마스킹 사전 게이트. 담당자는 역할·부서·사내 연락 경로만. Q138 |
+| F11-4 | 답변 주입 | 질문과 겹치는 상위 5건(≤1,500자)을 "사내 컨텍스트" 블록으로 후보 앞에. 인용·등급 영향 없음. "사내 규칙" 카드. Q139 |
+| F11-5 | 검색 확장 | 용어의 synonyms·english를 그 테넌트의 Gold·공식 청크 검색 토큰에 합침. Q140 |
+| F11-6 | 개정 | 덮어쓰기 금지, supersede. 근거 필수. Q141 |
+
+**구현(2026-10-25, v1 용어·규칙)**: F11-2 마이그레이션 `f11_tenant_context`, F11-3 `/app/admin` "사내 컨텍스트 — 용어 · 규칙" 카드(작성·개정·폐기, 게이트 `checkContextInput`), F11-4 `ask` → `EngineContext.contextBlock`(상위 5·≤1,500자, 규칙 가중) + 결과 "사내 규칙·용어" 카드, F11-5 `EngineContext.extraTokens`(Gold·공식 청크 검색 토큰), F11-6 supersede·retire·감사. 결정·담당자 종류는 저장·게이트까지 지원하고 UI 노출은 v1 후반. 브라우저 확인: 규칙·용어 저장 → 골든 SSO 질문에 규칙 카드 표시.
+
+### F12. 컨텍스트 내보내기·연결 (2026-10-25, ADR-015)
+고객의 Claude(Projects·Claude Code·Cowork)가 네비게이터 Gold를 **직접 읽게** 해 토큰을 가장 적게 쓰게 한다(JP_CASES_SYNTHESIS C2). AI 호출은 고객의 Claude 시트에서 일어나 당사 AI 원가와 분리된다.
+| # | 결정 | 내용 |
+|---|---|---|
+| F12-1 | v1 내보내기 | 공용 Gold FAQ + 테넌트 FAQ + F11 active → ZIP(index.md + frontmatter Markdown + .txt + README). 공식 문서 발췌 본문 제외(링크만). Q133 |
+| F12-2 | 생성 | /app/admin 버튼 → 작업 `tenant.context_export` → ObjectStore, 24시간 캐시·변경 시 무효. Q142 |
+| F12-3 | 다운로드 | `defineRoute` 게이트 래퍼 + `GET /api/exports/:id`, 감사 `export.download`. Q143·Q144 |
+| F12-4 | v2 MCP | Streamable HTTP, 읽기 전용 2도구, 테넌트별 고정 토큰, 계량 source=mcp, DN-3 뒤. Q145 |
+
 ## 4. 과금 (권장안, 확인 필요)
 - 단위: **고객사 월 정액, Enterprise 시트 구간별** (예: ~50 / 51~200 / 201+). 시트당 과금은 고객사가 시트를 늘릴 때 저항이 생겨 피한다.
 - 개시 시점: 계약 날인 → 온보딩 미팅에서 테넌트 개설 + 관리자 초대.

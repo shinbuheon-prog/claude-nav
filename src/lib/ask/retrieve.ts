@@ -53,7 +53,7 @@ type Row = {
   verified_at?: Date | null; source_kind?: string | null; reconfirm_pending?: number | null;
 };
 
-const tokensFor = (question: string) => { const tokens = tokenize(question); return tokens.length ? tokens : [question.trim()]; };
+const tokensFor = (question: string, extra: string[] = []) => { const tokens = tokenize(question); const base = tokens.length ? tokens : [question.trim()]; return [...new Set([...base, ...extra.map((e) => e.trim()).filter((e) => e.length >= 2)])]; };
 
 /** 후보 행 SELECT. 검색(retrieve)과 수화(retrieveByIds)가 같은 열·같은 신호를 쓴다. RLS가 공용(NULL)+자기 테넌트 행만 돌려준다. */
 function selectRows(question: string, tokenArr: string[], where: Prisma.Sql, tail: Prisma.Sql) {
@@ -69,8 +69,8 @@ function selectRows(question: string, tokenArr: string[], where: Prisma.Sql, tai
 }
 
 /** F1-21 ①: 전문검색 + trigram으로 후보 20건. F1-31: 가중합 점수로 정렬. 순수 SQL + 순수 함수라 테스트하기 쉽다. */
-export async function retrieve(question: string, limit = 20, userPlan?: string | null): Promise<Candidate[]> {
-  const tokenArr = tokensFor(question);
+export async function retrieve(question: string, limit = 20, userPlan?: string | null, extraTokens: string[] = []): Promise<Candidate[]> {
+  const tokenArr = tokensFor(question, extraTokens);
   const rows = await selectRows(question, tokenArr, Prisma.empty, Prisma.sql`ORDER BY GREATEST(word_similarity(q.text, c.title), word_similarity(q.text, left(c.body_md, 600))) DESC LIMIT ${limit * 2}`);
   const scored = rows.map((r) => scoreRow(r, tokenArr.length, new Date(), userPlan));
   return scored.sort((a, b) => b.score - a.score).slice(0, limit);
@@ -80,9 +80,9 @@ export async function retrieve(question: string, limit = 20, userPlan?: string |
  * 수화 (Q109): 엔진이 돌려준 content id를 현재 RLS 컨텍스트로 다시 읽어 본문·등급·시효·플랜·재확인 상태를 채운다.
  * 보이지 않는 id(다른 테넌트·미게시·없는 것)는 조용히 빠진다. 순서는 엔진이 준 순서를 지킨다.
  */
-export async function retrieveByIds(question: string, ids: string[], userPlan?: string | null): Promise<Candidate[]> {
+export async function retrieveByIds(question: string, ids: string[], userPlan?: string | null, extraTokens: string[] = []): Promise<Candidate[]> {
   if (!ids.length) return [];
-  const tokenArr = tokensFor(question);
+  const tokenArr = tokensFor(question, extraTokens);
   const rows = await selectRows(question, tokenArr, Prisma.sql`AND c.id = ANY(${ids}::uuid[])`, Prisma.empty);
   const byId = new Map(rows.map((r) => [r.id, scoreRow(r, tokenArr.length, new Date(), userPlan)]));
   return ids.map((id) => byId.get(id)).filter((c): c is Candidate => !!c);
@@ -176,24 +176,25 @@ export function latinOrQuery(text: string): string {
   return words.length ? words.join(" OR ") : "zzznomatchzzz";
 }
 
-function officialQuery(question: string): { text: string; tokenArr: string[] } {
+function officialQuery(question: string, extraTokens: string[] = []): { text: string; tokenArr: string[] } {
   const x = expandQuestion(question);
-  // 토큰: 원 질문 토큰 + 사전 영문 검색어 + 조사가 붙은 라틴 약어의 라틴 부분("SCIM으로" → "scim")
+  // 토큰: 원 질문 토큰 + 코드 사전 영문 검색어 + 테넌트 용어 사전(Q140) + 조사가 붙은 라틴 약어의 라틴 부분("SCIM으로" → "scim")
   const latinParts = tokensFor(question).flatMap((tk) => tk.match(/[A-Za-z][A-Za-z0-9-]+/g) ?? []).map((w) => w.toLowerCase());
-  return { text: x.text, tokenArr: [...new Set([...tokensFor(question), ...x.extraTokens, ...latinParts])] };
+  const text = extraTokens.length ? `${x.text} ${extraTokens.join(" ")}` : x.text;
+  return { text, tokenArr: [...new Set([...tokensFor(question), ...x.extraTokens, ...extraTokens, ...latinParts])] };
 }
 
 /** 공식 문서 청크 검색(어휘·전문검색 + 한→영 사전, 임베딩은 2단계). 점수 0인 행은 돌려주지 않는다. */
-export async function retrieveOfficial(question: string, limit = 8): Promise<Candidate[]> {
-  const { text, tokenArr } = officialQuery(question);
+export async function retrieveOfficial(question: string, limit = 8, extraTokens: string[] = []): Promise<Candidate[]> {
+  const { text, tokenArr } = officialQuery(question, extraTokens);
   const rows = await selectChunks(text, tokenArr, Prisma.sql`AND (ch.tsv @@ q.tsq OR word_similarity(q.text, ch.heading_path) > 0.2 OR EXISTS (SELECT 1 FROM unnest(q.toks) t WHERE ch.heading_path ILIKE '%' || t || '%'))`, Prisma.sql`LIMIT ${limit * 4}`);
   return rows.map((r) => officialCandidate(r, tokenArr.length)).filter((c) => c.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
 /** 수화: 엔진이 돌려준 청크 id를 다시 읽는다(분류 C라 모두 읽을 수 있지만, 지워진 id·감시 해제 문서는 빠진다). 엔진이 준 순서를 지킨다. */
-export async function retrieveOfficialByIds(question: string, ids: string[]): Promise<Candidate[]> {
+export async function retrieveOfficialByIds(question: string, ids: string[], extraTokens: string[] = []): Promise<Candidate[]> {
   if (!ids.length) return [];
-  const { text, tokenArr } = officialQuery(question);
+  const { text, tokenArr } = officialQuery(question, extraTokens);
   const rows = await selectChunks(text, tokenArr, Prisma.sql`AND ch.id = ANY(${ids}::uuid[])`, Prisma.empty);
   const byId = new Map(rows.map((r) => [r.id, officialCandidate(r, tokenArr.length)]));
   return ids.map((id) => byId.get(id)).filter((c): c is Candidate => !!c);

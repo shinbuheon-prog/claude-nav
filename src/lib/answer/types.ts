@@ -11,7 +11,8 @@ import type { Candidate } from "../ask/retrieve";
 export const ENGINE_NAMES = ["own", "storm", "fake"] as const;
 export type EngineName = (typeof ENGINE_NAMES)[number];
 
-export type EngineContext = { tenantId: string | null; plan: string | null; limit: number };
+/** extraTokens: 테넌트 용어 사전에서 나온 추가 검색 토큰(Q140). contextBlock: 생성 프롬프트 앞에 넣는 "사내 컨텍스트"(Q139). 둘 다 공통 층이 채운다. */
+export type EngineContext = { tenantId: string | null; plan: string | null; limit: number; extraTokens?: string[]; contextBlock?: string };
 
 /** 검색 결과 한 건. signals는 own의 점수 구성(디버그 표시용), 다른 엔진은 비워도 된다. */
 /** kind: gold = contents(FAQ), official = official_doc_chunks(ADR-014 ③). 비우면 gold. contentId는 kind별 테이블의 id. */

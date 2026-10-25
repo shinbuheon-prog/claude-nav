@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { askAction, tenantDiscardInquiryAction, tenantFaqAction, type ActionResult, type AskState } from "../actions";
+import { askAction, tenantContextAction, tenantContextRetireAction, tenantDiscardInquiryAction, tenantFaqAction, type ActionResult, type AskState } from "../actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -95,6 +95,12 @@ export function AnswerCard({ locale, r }: { locale: Locale; r: NonNullable<AskSt
         <p className="whitespace-pre-wrap">{r.answer}</p>
         {!ok && <p className="text-xs text-muted-foreground">{t("result.unanswerable.hint")}</p>}
         {r.notice && <p className="text-xs text-amber-700">{r.notice}</p>}
+        {r.context && r.context.length > 0 && (
+          <div className="rounded border border-sky-300 bg-sky-50 p-2 text-xs text-sky-900">
+            <div className="mb-1 font-medium">{t("result.context")}</div>
+            {r.context.map((c) => <div key={c.id}>· <b>{c.title}</b> — {c.body}</div>)}
+          </div>
+        )}
         {r.citations.length > 0 && (
           <div className="rounded border p-2 text-xs">
             <div className="mb-1 font-medium">{t("result.sources")}</div>
@@ -190,5 +196,69 @@ export function TenantFaqForm({ locale, categories }: { locale: Locale; categori
         {state && <span className={`text-xs ${state.ok ? "text-green-700" : "text-destructive"}`}>{state.message}</span>}
       </div>
     </form>
+  );
+}
+
+type ContextRow = { id: string; kind: string; title: string; body: string; synonyms: string[]; english: string[]; createdAt: string };
+
+/** F11: 사내 컨텍스트(용어·규칙) 작성 폼. 개정은 기존 행의 "개정" 버튼이 supersedes를 채워 같은 폼을 쓴다. */
+export function ContextForm({ locale, supersedes, initial, onDone }: { locale: Locale; supersedes?: string; initial?: Partial<ContextRow>; onDone?: () => void }) {
+  const t = translator(locale);
+  const [state, act, pending] = useActionState<ActionResult | null, FormData>(tenantContextAction, null);
+  const [kind, setKind] = useState(initial?.kind ?? "rule");
+  return (
+    <form action={act} className="space-y-2" onSubmit={() => onDone?.()}>
+      {supersedes && <input type="hidden" name="supersedes" value={supersedes} />}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <label className="flex items-center gap-1">{t("admin.context.kind")}
+          <select name="kind" value={kind} onChange={(e) => setKind(e.target.value)} className="rounded border bg-background px-2 py-1">
+            <option value="rule">{t("admin.context.kind.rule")}</option>
+            <option value="glossary">{t("admin.context.kind.glossary")}</option>
+            <option value="decision">{t("admin.context.kind.decision")}</option>
+            <option value="member">{t("admin.context.kind.member")}</option>
+          </select>
+        </label>
+        <Input name="title" placeholder={t("admin.context.titleField")} defaultValue={initial?.title ?? ""} required className="max-w-md" />
+      </div>
+      <Textarea name="body" rows={3} placeholder={t("admin.context.body")} defaultValue={initial?.body ?? ""} required />
+      {kind === "glossary" && (
+        <div className="grid gap-2 md:grid-cols-2">
+          <Input name="synonyms" placeholder={t("admin.context.synonyms")} defaultValue={(initial?.synonyms ?? []).join(", ")} />
+          <Input name="english" placeholder={t("admin.context.english")} defaultValue={(initial?.english ?? []).join(", ")} />
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <Input name="source" placeholder={t("admin.context.source")} className="max-w-md" />
+        <Button type="submit" size="sm" disabled={pending}>{pending ? t("admin.context.submitting") : t("admin.context.submit")}</Button>
+        {state && <span className={`text-xs ${state.ok ? "text-green-700" : "text-destructive"}`}>{state.message}</span>}
+      </div>
+    </form>
+  );
+}
+
+export function ContextList({ locale, rows }: { locale: Locale; rows: ContextRow[] }) {
+  const t = translator(locale);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  if (!rows.length) return <p className="text-xs text-muted-foreground">{t("admin.context.empty")}</p>;
+  return (
+    <div className="space-y-2 text-xs">
+      {rows.map((r) => (
+        <div key={r.id} className="rounded border p-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline">{t(`admin.context.kind.${r.kind}` as Parameters<typeof t>[0])}</Badge>
+            <span className="font-medium">{r.title}</span>
+            {r.synonyms.length > 0 && <span className="text-muted-foreground">({r.synonyms.join(", ")})</span>}
+            {r.english.length > 0 && <span className="text-muted-foreground">EN: {r.english.join(", ")}</span>}
+            <span className="ml-auto flex gap-2">
+              <button type="button" className="underline" onClick={() => setEditing(editing === r.id ? null : r.id)}>{t("admin.context.supersede")}</button>
+              <button type="button" className="underline text-muted-foreground" disabled={busy} onClick={() => start(async () => { await tenantContextRetireAction(r.id); })}>{t("admin.context.retire")}</button>
+            </span>
+          </div>
+          <p className="mt-1 whitespace-pre-wrap">{r.body}</p>
+          {editing === r.id && <div className="mt-2 border-t pt-2"><ContextForm locale={locale} supersedes={r.id} initial={r} onDone={() => setEditing(null)} /></div>}
+        </div>
+      ))}
+    </div>
   );
 }

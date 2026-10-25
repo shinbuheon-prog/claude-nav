@@ -69,6 +69,7 @@ schtasks /Create /SC DAILY /ST 09:00 /TN "claude-nav docs-check" /TR "cmd /c cd 
 | `docs/chunk.ts` · `docs/index.ts` | ADR-014 ②: 헤딩 기준 청크 분할(순수)·`official_doc_chunks` 인덱싱(멱등, indexed_hash) | 작업 docs.index |
 | `docs/adopt.ts` | 공식 문서 후보 채택(ADR-014 ①): 분류 제안·S-### 코드·docs.check(only) 등록 | 자산 |
 | `answer/autocandidate.ts` | ADR-014 ④: 등급 D 답 → 공용 Silver 후보 자동 등록(하루 상한·정규화 질문 1회·감사) | 검수 큐 |
+| `tenant/context.ts` | ADR-015 F11: 고객사 운영 컨텍스트 — 게이트(`checkContextInput`)·CRUD(supersede·retire·감사)·선정(`rankContext` 상위 5·≤1,500자)·블록 렌더·용어 토큰(`tenantGlossaryTokens`) | `ask`(contextBlock·extraTokens), `/app/admin` |
 | `answer/*` | S1 답변 엔진: 인터페이스(types), own·fake 어댑터, 테넌트별 선택(registry, `answer.engine`), 공통 인용 검증·캐시 키(validate). storm은 S2 | 문의·테넌트 설정 |
 | `tenant/settings.ts` | 운영자 테넌트 설정(엔진·AI 월 상한) 읽기·쓰기, 감사 기록 | /tenants |
 | `review/meta.ts` | FAQ 메타(문서 유형·대상·적용 플랜) 제안 규칙·검증, 질문자 플랜 안내·가중. 의존성 없음 | 승인, 문의, 백필 |

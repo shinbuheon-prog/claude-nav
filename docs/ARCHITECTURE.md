@@ -140,6 +140,7 @@
 - 폴백 없음(Q112): 설정된 엔진을 쓸 수 없으면 `engine_unavailable`로 "확인 필요", 감사 `inquiry.engine_unavailable`, 일일 요약에 건수. storm 어댑터·`storm.sync`/`storm.purge` 작업은 S2.
 - 운영자 설정 `/tenants`(엔진·AI 월 상한, 승인 행위 → `audit_events(tenant.entitlement)`). 골든 하네스 `npm run golden`(docs/golden/README.md).
 - **공식 문서 코퍼스(ADR-014 ③)**: `Hit.kind = gold | official`. own `search`는 `retrieve`(Gold) + `retrieveOfficial`(청크)을 함께 반환, 공통 층은 `retrieveByIds`·`retrieveOfficialByIds`로 kind별 수화. 직반환은 Gold만, 컨텍스트 Gold 8 + 공식 4, 공식 청크만 인용하면 등급 D·안내 문구, 출처는 발췌 300자+링크(전체 본문 미노출), 청크 교체 시 캐시 무효. ④: D 등급 답은 `src/lib/answer/autocandidate.ts`가 전역 시스템 컨텍스트로 공용 `qa_candidates`에 자동 등록(상한·중복·감사), 검수 큐에 "문의창구 자동 후보" 배지와 공식 근거 링크.
+- **고객사 운영 컨텍스트(ADR-015 F11, 2026-10-25)**: `tenant_context_records`(분류 B)와 `src/lib/tenant/context.ts`. `ask`는 캐시 키를 만든 뒤 `relevantContext`(상위 5건·≤1,500자)와 `tenantGlossaryTokens`(용어 동의어·영문)를 함께 읽어 `EngineContext.contextBlock`·`extraTokens`로 엔진에 넘긴다. own 엔진은 `extraTokens`를 `retrieve`·`retrieveOfficial`의 토큰 일치에 더하고, `generate`는 블록을 사용자 프롬프트 앞에 붙인다. 공통 층이 수화·검증·저장을 그대로 맡으므로 다른 엔진(storm)도 같은 블록·토큰을 받는다. 쓰기는 `tenantContextAction`·`tenantContextRetireAction`(ROLES.admin, 게이트 `checkContextInput`, 감사 `context.create`·`context.retire`), 개정은 새 행 + `supersedes`.
 
 ## 7. 설정 계층
 | 층 | 예 | 위치 |

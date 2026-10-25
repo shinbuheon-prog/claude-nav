@@ -228,6 +228,7 @@ describe("게이트 누락 검사: 모든 진입점은 래퍼로만 만든다 (G
     startOffboardingAction: OP, confirmExportAction: OP, approveDeletionAction: OP, cancelOffboardingAction: OP,
     tenantFaqAction: ADMIN, tenantDiscardInquiryAction: ADMIN,
     setTenantEngineAction: OP, setTenantAiLimitAction: OP,
+    tenantContextAction: ADMIN, tenantContextRetireAction: ADMIN,
     devLoginAction: "public", logoutAction: "public",
   };
   const EXPECTED_PAGES: Record<string, string[] | "public"> = { "/": OP, "/ask": OP, "/assets": OP, "/contents": OP, "/insights": OP, "/review": OP, "/unresolved": OP, "/usage": OP, "/masking": OP, "/offboarding": OP, "/tenants": OP, "/app": ANY, "/app/faq": ANY, "/app/admin": ADMIN, "/login": "public" };

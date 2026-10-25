@@ -8,7 +8,8 @@ import { kstStamp } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Line, Tile, pct, tok } from "@/components/usage-widgets";
-import { AdminInbox, TenantFaqForm } from "../ui";
+import { AdminInbox, ContextForm, ContextList, TenantFaqForm } from "../ui";
+import { listContextRecords } from "@/lib/tenant/context";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ async function AppAdminImpl() {
   const ctx = currentContext();
   const inbox = await db.inquiry.findMany({ where: { status: "needs_review", ...(ctx.tenantId ? { tenantId: ctx.tenantId } : {}) }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, question: true, createdAt: true } });
   const usage = ctx.tenantId ? await loadUsage(ctx.tenantId) : null;
+  const contextRows = ctx.tenantId ? await listContextRecords() : []; // F11: 운영자가 테넌트 없이 열면 빈 목록
   return (
     <div className="space-y-6">
       <div>
@@ -38,6 +40,16 @@ async function AppAdminImpl() {
           <p className="text-xs text-muted-foreground">{t("admin.faq.subtitle")}</p>
         </CardHeader>
         <CardContent><TenantFaqForm locale={locale} categories={CATEGORIES} /></CardContent>
+      </Card>
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">{t("admin.context.title")}</CardTitle>
+          <p className="text-xs text-muted-foreground">{t("admin.context.subtitle")}</p>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <ContextForm locale={locale} />
+          <ContextList locale={locale} rows={contextRows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.bodyMd, synonyms: r.synonyms, english: r.english, createdAt: kstStamp(r.createdAt) }))} />
+        </CardContent>
       </Card>
       {usage && <UsageReadOnly locale={locale} t={t} v={usage} />}
     </div>

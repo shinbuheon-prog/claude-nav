@@ -10,6 +10,7 @@ import { addEntity, retireEntity } from "@/lib/mask/entities";
 import { approveDeletion, cancelOffboarding, confirmExport, startOffboarding } from "@/lib/offboarding/flow";
 import { publishTenantFaq } from "@/lib/tenant/faq";
 import { setTenantEngine, setTenantMonthlyLimitUsd } from "@/lib/tenant/settings";
+import { createContextRecord, retireContextRecord, type ContextKind, type SourceRef } from "@/lib/tenant/context";
 import { approveCandidate, assignPlanToUnspecified, bulkApprove, mergeCandidate, rejectCandidate } from "@/lib/review/approval";
 import { inquiryDiscard, inquiryLinkExisting, inquiryToCandidate, setVerdict } from "@/lib/inquiry/resolve";
 import { ask, type AskResult } from "@/lib/ask/ask";
@@ -457,6 +458,35 @@ export const tenantFaqAction = act("tenantFaqAction", ROLES.admin, async (_: Act
     revalidatePath("/app/faq");
     revalidatePath("/app/admin");
     return r.ok ? { ok: true, message: "사내 FAQ로 게시했습니다. 임직원 질문에 바로 쓰입니다." } : { ok: false, message: r.message };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+/** F11 (ADR-015): 사내 컨텍스트(용어·규칙·결정·담당자) 작성·개정 — 관리자. 게이트는 createContextRecord가 건다. */
+export const tenantContextAction = act("tenantContextAction", ROLES.admin, async (_: ActionResult | null, form: FormData): Promise<ActionResult> => {
+  try {
+    const split = (s: string) => s.split(/[,，\n]/).map((x) => x.trim()).filter(Boolean);
+    const source = String(form.get("source") ?? "").trim();
+    const sourceRefs: SourceRef[] = source ? [{ kind: /^https?:\/\//.test(source) ? "url" : "admin_note", value: source, date: new Date().toISOString().slice(0, 10) }] : [];
+    const r = await createContextRecord({
+      kind: String(form.get("kind") ?? "rule") as ContextKind, title: String(form.get("title") ?? ""), body: String(form.get("body") ?? ""),
+      synonyms: split(String(form.get("synonyms") ?? "")), english: split(String(form.get("english") ?? "")), sourceRefs,
+      effectiveFrom: String(form.get("effectiveFrom") ?? "") || null, supersedes: String(form.get("supersedes") ?? "") || null,
+    }, "tenant_admin");
+    revalidatePath("/app/admin");
+    revalidatePath("/app");
+    return r.ok ? { ok: true, message: "저장했습니다. 다음 답변부터 사내 컨텍스트로 쓰입니다." } : { ok: false, message: r.message };
+  } catch (e) {
+    return fail(e);
+  }
+});
+
+export const tenantContextRetireAction = act("tenantContextRetireAction", ROLES.admin, async (id: string): Promise<ActionResult> => {
+  try {
+    await retireContextRecord(id, "tenant_admin");
+    revalidatePath("/app/admin");
+    return { ok: true, message: "폐기했습니다(이력은 남습니다)." };
   } catch (e) {
     return fail(e);
   }

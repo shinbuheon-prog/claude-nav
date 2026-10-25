@@ -77,6 +77,7 @@ model Tenant {
   jobs          Job[]
   aiUsage       AiUsageDaily[]
   entitlements  TenantEntitlement[]
+  contextRecords TenantContextRecord[]
   dataExports   DataExport[]
   subscription  Subscription?
   analyticsKey  AnalyticsKey?
@@ -646,6 +647,29 @@ model TenantEntitlement {
 
   @@id([tenantId, key])
   @@map("tenant_entitlements")
+}
+
+/// F11 (ADR-015): 고객사 운영 컨텍스트 — decision | glossary | member | rule. 분류 B. 개정은 새 행 + supersede(덮어쓰기 금지). 용어의 synonyms·english는 검색 토큰 확장에 쓴다.
+model TenantContextRecord {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId      String    @default(dbgenerated("app_tenant_id()")) @map("tenant_id") @db.Uuid
+  kind          String // decision | glossary | member | rule
+  title         String
+  bodyMd        String    @map("body_md")
+  synonyms      String[]  @default([])
+  english       String[]  @default([])
+  status        String    @default("active") // active | superseded | retired
+  supersedes    String?   @db.Uuid
+  sourceRefs    Json?     @map("source_refs") // [{kind: url|meeting|inquiry|admin_note, value, date?}]
+  effectiveFrom DateTime? @map("effective_from") @db.Date
+  createdBy     String    @map("created_by")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, kind, status])
+  @@map("tenant_context_records")
 }
 
 /// 마스킹 사전(고객사명 등, T15). 전역 참조(분류 C): 모두 읽고 운영자만 바꾼다. 지우지 않고 retired로 바꿔 이력을 남긴다.

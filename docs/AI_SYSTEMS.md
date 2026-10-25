@@ -18,6 +18,7 @@
 
 ## F1 문의창구 RAG
 **S1(2026-10-24, ADR-013)**: "검색 → 생성"은 답변 엔진 인터페이스 `src/lib/answer/`(`AnswerEngine { search; generate; sync; purge; ready }`) 뒤에 있고, 테넌트별 `tenant_entitlements.answer.engine`(own 기본 · storm은 S2 어댑터 뒤)으로 고른다. 캐시(엔진 포함 키)·직반환 판정·수화(RLS로 content 다시 읽기)·공통 인용 검증(`groundSentences`, content id 기준)·시효/등급·저장은 `src/lib/ask/ask.ts` 공통이다. 엔진이 없거나 실패하면 다른 엔진으로 넘어가지 않고 캐시·"확인 필요"(`engine_unavailable`)로만 답한다. 아래 1~4는 own 어댑터 기준.
+**F11 고객사 운영 컨텍스트(2026-10-25, ADR-015, v1 용어·규칙)**: `src/lib/tenant/context.ts`. 관리자가 `/app/admin`에 적은 규칙·용어(·결정·담당자)는 검색 후보가 아니라 **생성의 전제**다 — `ask`가 질문과 겹치는 레코드 상위 5건(≤1,500자, 규칙 가중)을 "사내 컨텍스트" 블록으로 사용자 프롬프트 맨 앞에 넣고(시스템 규칙: 해석은 사내 컨텍스트 우선, 사실·수치는 번호 후보에서만, 컨텍스트는 인용 금지), 결과에 "사내 규칙·용어" 카드로 함께 보인다. 인용·등급·캐시 키에는 영향이 없다(캐시 키는 질문·플랜·엔진). 용어의 synonyms·english는 `tenantGlossaryTokens`로 그 테넌트의 Gold·공식 청크 검색 토큰에 합쳐진다(`EngineContext.extraTokens`). 답을 못 하는(unanswerable) 결과에는 카드를 붙이지 않는다. 토큰 비용: 레코드 선정은 DB·순수 함수라 AI 호출이 없고, 생성이 일어날 때만 블록 길이만큼 입력 토큰이 는다.
 1. 질문 수신 → 테넌트 FAQ 전문검색. 유사도 임계값 넘으면 FAQ를 그대로 반환(출처 = FAQ ID).
 2. 아니면 후보 검색: 공용 contents + 자기 테넌트 contents에서 후보 20 → 컨텍스트 8. **현재 구현은 어휘 검색(`pg_trgm` 제목 유사도 + 토큰 일치 + 최신성)이며**, 벡터 검색(official_docs 포함)은 골든 세트로 재현율을 측정한 뒤 도입 여부를 정한다(ADR-003).
 3. 생성 프롬프트에 규칙 명시: 인용 번호 [1]~[n]을 문장마다 붙인다. 근거가 없으면 "확인이 필요합니다"로 끝내고 `needs_review`로 저장.

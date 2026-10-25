@@ -44,6 +44,7 @@ export const RLS_CLASSES: Record<string, RlsClass> = {
   analytics_keys: "D",
   subscriptions: "D",
   tenant_entitlements: "D",
+  tenant_context_records: "B",
   insight_snapshots: "E",
   alerts: "E",
 };

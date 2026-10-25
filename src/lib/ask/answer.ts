@@ -10,7 +10,8 @@ const SYSTEM = `당신은 클래스메소드코리아의 Claude Enterprise 도�
 - 아래 번호가 붙은 후보(확정 FAQ 또는 공식 문서 발췌) 안의 사실만으로 답합니다. 후보에 없는 사실·수치·기능은 쓰지 않습니다. 확정 FAQ와 공식 문서 발췌가 다르면 확정 FAQ를 따릅니다.
 - 모든 문장에 근거가 된 후보 번호를 cites 배열로 붙입니다. 근거를 댈 수 없는 문장은 쓰지 않습니다.
 - 후보가 질문과 맞지 않으면 unanswerable=true로 답하고 sentences는 비웁니다. 추측하지 않습니다.
-- 한국어 경어체, 3~6문장. 단가·한도·모델명은 후보 문장 그대로 옮깁니다.`;
+- 한국어 경어체, 3~6문장. 단가·한도·모델명은 후보 문장 그대로 옮깁니다.
+- "사내 컨텍스트"가 주어지면 그 고객사의 규칙·용어·결정으로 우선 해석하되, 사실·수치는 번호가 붙은 후보에서만 가져오고 사내 컨텍스트는 인용하지 않습니다.`;
 
 const TOOL = {
   name: "emit_answer",
@@ -38,14 +39,14 @@ export function buildContext(cands: Candidate[]): string {
 }
 
 /** F1-32: 호출 1회. 후보 8건을 컨텍스트로 주고 모델이 인용 번호를 고른다. */
-export async function generate(question: string, cands: Candidate[]): Promise<{ out: GenOutput; tokensIn: number; tokensOut: number; usd: number }> {
+export async function generate(question: string, cands: Candidate[], contextBlock?: string): Promise<{ out: GenOutput; tokensIn: number; tokensOut: number; usd: number }> {
   const r = await callStructured({
     purpose: "answer",
     tier: "answer",
     maxTokens: 800,
     system: SYSTEM,
     tool: TOOL,
-    user: `질문: ${question}
+    user: `${contextBlock ? `${contextBlock}\n\n` : ""}질문: ${question}
 
 FAQ 후보:
 ${buildContext(cands)}`,

@@ -44,6 +44,7 @@
 | 사용량 대시보드 | | ✓ | ✓ |
 | 사용자 초대·역할 변경 | | ✓ | ✓ |
 | 고객사(사내) FAQ 작성·게시 (`/app/admin`, `tenantFaqAction`) | | ✓ | ✓(미리보기 — 테넌트가 없어 게시는 거부) |
+| 사내 컨텍스트 — 규칙·용어 작성·개정·폐기 (`/app/admin`, `tenantContextAction`·`tenantContextRetireAction`) | 읽기만(답변 카드) | ✓ | ✓(테넌트가 없으면 거부) |
 | 담당자 확인 대기 질문 응답·폐기 (`/app/admin`) | | ✓ | ✓ |
 | 테넌트 설정 — 답변 엔진·AI 월 상한 (`/tenants`, `setTenantEngineAction`·`setTenantAiLimitAction`) | | | ✓ |
 | 문의창구·확정 FAQ (`/app`·`/app/faq`) | ✓ | ✓ | ✓(공용만) |

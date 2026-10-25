@@ -28,8 +28,9 @@
 - [x] ⑤ 골든 20문항(공식 픽스처 3건·질문 10) 측정 — 2026-10-25: Gold @1 10/11, 공식(영어) @1 4/4, 공식(한국어) @1 1/4·미검출 3 → 판단 자료 `docs/golden/EMBEDDING_DECISION_2026-10-25.md`(권장: 어휘 사전 먼저, 임베딩은 DN-4 뒤 Cohere multilingual) → **A안 적용 후 공식(한국어) @5 4/4·미검출 0, 20/20 동일**. 임베딩은 54문항 확장 뒤 재측정
 - [ ] 2단계(§9-4·§9-10 뒤): 임베딩(`AiProvider.embed`, DN-4), claude.com 가격·마케팅, trust center·academy·PDF
 
-## 일본 사례(Cortex) 종합 반영 후보 (2026-10-25, 결정 대기 Q132~Q136) — [JP_CASES_SYNTHESIS.md](JP_CASES_SYNTHESIS.md)
-- [ ] F11 고객사 운영 컨텍스트: 테넌트별 결정·용어·담당자·규칙 레코드(출처·일자·supersede), 생성 컨텍스트 최우선 주입, 용어집 → 테넌트별 검색어 확장
+## 일본 사례(Cortex) 종합 반영 (2026-10-25, Q132~Q145 채택 → ADR-015) — [JP_CASES_SYNTHESIS.md](JP_CASES_SYNTHESIS.md)
+- [x] F11 v1 용어·규칙 (2026-10-25): `tenant_context_records`·`tenant/context.ts`, `/app/admin` 작성·개정·폐기, 생성 프롬프트 "사내 컨텍스트" 블록 + 답변 카드, 용어 동의어·영문 → 테넌트별 검색 토큰. 단위 29·DB 4건
+- [ ] F11 v1 후반: 결정·담당자 종류 UI 노출 검토(저장 계층·게이트는 이미 지원), 골든 하네스 테넌트 용어 픽스처(Q140), unanswerable 결과에도 규칙 카드 표시 여부
 - [ ] F12 ① Gold Markdown+frontmatter 내보내기(v1) ② 읽기 전용 MCP 서버로 Claude Enterprise·Claude Code 연결(v2)
 - [ ] 영업 덱: 도입 검토 질문 5·절차 5단계(Cortex KR 자료 틀), PRD §2-2에 연속성(인수인계) 행
 - [ ] v2: 채널 질문 수집(Slack/Teams), /insights 근거 경로 뷰

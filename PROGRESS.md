@@ -1,5 +1,5 @@
 # PROGRESS — claude-nav
-Last updated: 2026-10-16
+Last updated: 2026-10-25
 > 태스크 추적 전용. 컨텍스트·결정은 MEMORY.md에 기록.
 
 ## 완료
@@ -41,6 +41,8 @@ Last updated: 2026-10-16
 - [x] 2026-10-18 **B1 테넌트 컨텍스트 완료(게이트 G3)**: `src/lib/tenancy`(`db`·`runAs`·`defineAction`·`definePage`, 컨텍스트 없으면 오류), 마이그레이션 `b1_tenancy`(26개 테이블 전부 RLS FORCE·정책 104개·판정 함수·`guard_publish`, `usage_rows`·`qa_candidates`·`content_reconfirm`에 `tenant_id`, 세션 테넌트를 기본값으로), 앱 DB 역할 `claude_nav_app`(RLS 비우회·비소유자, `prisma/sql/roles.sql`)과 `npm run db:migrate`(소유자 역할), 호출부 전체 이전(액션 22개·페이지 8개·라이브러리·스크립트), 원시 클라이언트 import ESLint 금지, **자동 교차 테넌트 테스트 17건**(변이 테스트로 검출력 확인), 빈 DB 마이그레이션 드라이런 통과. 부수 변경: `npm run verify` 한 줄 게이트(운영 의존성 audit 0건 — `shadcn`을 devDependencies로 이동, 개발 의존성 high 12건은 보고만), 개발 스크립트 4개를 tsx로 전환, 린트가 `.claude/**` 복사본을 훑던 문제 제외, 재확인 해소 후 캐시 수정. **단위 138·DB 44건 통과.** 남은 갭: `requestContext()`가 아직 세션 없이 운영자를 반환(B2에서 교체, G1) — 그 전에는 서버 배포 금지. 다음: **B2 인증 계층**
 
 - [x] 2026-10-23 사이오닉 STORM 파트너 PoC 분석 → 고도화 방향성 설계(`docs/STORM_DIRECTION.md`): STORM이 주는 것/당사 고유/겹치는 것 대조, 선택지 A·B·C 중 C(답변 엔진 추상화 + 2트랙) 권장, 불변 조건(Gold 주인은 당사 DB·인용 검증은 당사·폴백 없음·DPA 뒤 테넌트별 허용), 미팅 확인 10항목, 결정 질문 Q99~Q107, 작업 S0~S4. ADR-013 제안 작성. 코드 변경 없음, PoC 로그인 안 함
+
+- [x] 2026-10-25 F11 고객사 운영 컨텍스트 v1(용어·규칙, ADR-015 · Q132~Q145): 마이그레이션 `f11_tenant_context`(분류 B), `src/lib/tenant/context.ts`(게이트·CRUD·선정·블록·용어 토큰), `ask`/own 엔진에 `contextBlock`·`extraTokens` 배선, `/app/admin` 카드·답변 "사내 규칙·용어" 카드, 단위 29·DB 4건, 브라우저 확인(골든 테넌트에서 규칙 저장 → SSO 질문에 카드). 미커밋. 남은 것: 결정·담당자 UI, 골든 용어 픽스처, F12 내보내기·MCP
 
 ## 메모
 - **GitHub Actions는 2026-11-01까지 한도 초과로 실행 불가.** 그때까지 CI 대신 로컬 훅 + `npm run lint && npm run build`를 커밋 전에 직접 돌린다. 11월 1일 이후 ci.yml 첫 실행 결과를 확인할 것.

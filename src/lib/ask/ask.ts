@@ -12,6 +12,7 @@ import { engineFor, resolveEngineName } from "../answer/registry";
 import { EngineUnavailableError, type AnswerEngine, type EngineContext } from "../answer/types";
 import { buildCacheKey, groundSentences } from "../answer/validate";
 import { registerOfficialCandidate } from "../answer/autocandidate";
+import { relevantContext, renderContextBlock, tenantGlossaryTokens, type ContextRecord } from "../tenant/context";
 
 export type Citation = {
   n: number; contentId: string; title: string; filename?: string; pageNo?: number; validFrom: string | null;
@@ -45,6 +46,8 @@ export type AskResult = {
   tokensOut: number;
   usd: number;
   reason?: string;
+  /** F11 (Q139): 이 답에 적용된 사내 컨텍스트(규칙·용어·결정). 인용·등급 대상이 아니라 별도 카드로 보인다 */
+  context?: { id: string; kind: string; title: string; body: string }[];
 };
 
 const DIRECT_THRESHOLD = Number(process.env.ASK_DIRECT_THRESHOLD ?? 0.6);
@@ -103,9 +106,9 @@ async function cacheIsStale(cit: Citation[]): Promise<boolean> {
 }
 
 /** 안내 문구·전체 등급을 붙여 결과 객체를 만든다. */
-function finish(base: Omit<AskResult, "notice" | "tier">, citations: Citation[], plan: string | null): AskResult {
+function finish(base: Omit<AskResult, "notice" | "tier">, citations: Citation[], plan: string | null, context: ContextRecord[] = []): AskResult {
   const n = composeNotice(citations, plan);
-  return { ...base, notice: n.notice, tier: n.tier };
+  return { ...base, notice: n.notice, tier: n.tier, context: context.map((c) => ({ id: c.id, kind: c.kind, title: c.title, body: c.bodyMd })) };
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -120,6 +123,9 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
   const engineName = await resolveEngineName(ctx.tenantId);
   // 플랜이 다르면 안내 문구와 후보 순서가 달라지고(RV-45), 엔진이 다르면 답이 달라지므로(Q114) 캐시도 나눈다
   const key = buildCacheKey(cacheKey(question), plan, engineName);
+  // F11: 이 테넌트의 사내 컨텍스트(규칙·용어·결정)와 용어 사전 토큰. 테넌트가 없는(운영자) 호출은 빈 값
+  const [ctxRecords, extraTokens] = await Promise.all([relevantContext(question), tenantGlossaryTokens(question)]);
+  const contextBlock = renderContextBlock(ctxRecords);
   const since = new Date(Date.now() - CACHE_HOURS * 3600_000);
   const cached = await db.inquiry.findFirst({
     where: { cacheKey: key, status: "answered", createdAt: { gte: since } },
@@ -130,7 +136,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
       data: { question, cacheKey: key, engine: engineName, answerMd: cached.answerMd, citations: cached.citations ?? undefined, stage: "cached", candidates: cached.candidates ?? undefined, status: "answered", tokensIn: 0, tokensOut: 0, costUsd: 0 },
     });
     const cit = (cached.citations as Citation[] | null) ?? [];
-    return finish({ inquiryId: saved.id, stage: "cached", engine: engineName, answer: cached.answerMd ?? "", citations: cit, candidates: ((cached.candidates as AskResult["candidates"]) ?? []), tokensIn: 0, tokensOut: 0, usd: 0 }, cit, plan);
+    return finish({ inquiryId: saved.id, stage: "cached", engine: engineName, answer: cached.answerMd ?? "", citations: cit, candidates: ((cached.candidates as AskResult["candidates"]) ?? []), tokensIn: 0, tokensOut: 0, usd: 0 }, cit, plan, ctxRecords);
   }
 
   let engine: AnswerEngine;
@@ -143,7 +149,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     await db.auditEvent.create({ data: { action: "inquiry.engine_unavailable", targetType: "inquiry", targetId: r.inquiryId, diff: { engine: engineName, reason: e.message.slice(0, 300) } } });
     return r;
   }
-  const ectx: EngineContext = { tenantId: ctx.tenantId, plan, limit: SEARCH_N };
+  const ectx: EngineContext = { tenantId: ctx.tenantId, plan, limit: SEARCH_N, extraTokens, contextBlock: contextBlock || undefined };
 
   // ① 엔진 검색 → 수화(현재 RLS 컨텍스트로 다시 읽기, Q109). 보이지 않는 id는 버린다. kind별로 읽는다(Q123): gold = contents, official = 공식 문서 청크
   let cands: Candidate[];
@@ -152,7 +158,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     const hits = await engine.search(question, ectx);
     const goldIds = hits.filter((h) => (h.kind ?? "gold") === "gold").map((h) => h.contentId);
     const officialIds = hits.filter((h) => h.kind === "official").map((h) => h.contentId);
-    const [gold, official] = await Promise.all([retrieveByIds(question, goldIds, plan), retrieveOfficialByIds(question, officialIds)]);
+    const [gold, official] = await Promise.all([retrieveByIds(question, goldIds, plan, extraTokens), retrieveOfficialByIds(question, officialIds, extraTokens)]);
     cands = [...gold, ...official]; // Gold 우선 (Q124)
     droppedHits = hits.length - cands.length;
   } catch (e) {
@@ -175,7 +181,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
     const citations = await toCitations([winner]);
     const answer = `${winner.bodyMd} [1]`;
     const saved = await db.inquiry.create({ data: { question, cacheKey: key, engine: engineName, answerMd: answer, citations: citations as object[], stage: "faq_direct", candidates: candidateLog, status: "answered", tokensIn: 0, tokensOut: 0, costUsd: 0 } });
-    return finish({ inquiryId: saved.id, stage: "faq_direct", engine: engineName, answer, citations, candidates: candidateLog, tokensIn: 0, tokensOut: 0, usd: 0, reason: dropNote }, citations, plan);
+    return finish({ inquiryId: saved.id, stage: "faq_direct", engine: engineName, answer, citations, candidates: candidateLog, tokensIn: 0, tokensOut: 0, usd: 0, reason: dropNote }, citations, plan, ctxRecords);
   }
 
   // ③ 생성 (후보가 없거나 엔진의 생성 경로가 준비되지 않았으면 바로 미해결)
@@ -209,7 +215,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
         log.warn("auto_candidate.failed", { errorName: e instanceof Error ? e.name : "Error" });
       }
     }
-    return finish({ inquiryId: saved.id, stage: "generated", engine: engineName, answer, citations, candidates: candidateLog, tokensIn: g.tokensIn, tokensOut: g.tokensOut, usd: g.usd, reason: dropNote }, citations, plan);
+    return finish({ inquiryId: saved.id, stage: "generated", engine: engineName, answer, citations, candidates: candidateLog, tokensIn: g.tokensIn, tokensOut: g.tokensOut, usd: g.usd, reason: dropNote }, citations, plan, ctxRecords);
   } catch (e) {
     // 한도에 닿으면 호출하지 않고 "확인 필요"로만 돌려보낸다(ADR-010). 오류가 아니라 정상 동작이다
     if (e instanceof AiLimitError) return await unanswerable(question, key, engineName, candidateLog, withDrop("ai_limit"));

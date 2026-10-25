@@ -16,12 +16,13 @@ export const ownEngine: AnswerEngine = {
   ready: () => (aiAvailable() ? { ok: true } : { ok: false, reason: "no_api_key" }),
   async search(question, ctx: EngineContext): Promise<Hit[]> {
     // Gold 후보 + 공식 문서 청크 후보(ADR-014 ③). 직반환·컨텍스트 배분은 공통 층이 kind로 가른다
-    const [gold, official] = await Promise.all([retrieve(question, ctx.limit, ctx.plan), retrieveOfficial(question, OFFICIAL_SEARCH_N)]);
+    const extra = ctx.extraTokens ?? [];
+    const [gold, official] = await Promise.all([retrieve(question, ctx.limit, ctx.plan, extra), retrieveOfficial(question, OFFICIAL_SEARCH_N, extra)]);
     const hit = (c: Candidate): Hit => ({ contentId: c.contentId, score: c.score, kind: c.kind ?? "gold", signals: { simTitle: c.simTitle, tokenRatio: c.tokenRatio, recency: c.recency } });
     return [...gold.map(hit), ...official.map(hit)];
   },
-  async generate(question, candidates: Candidate[]): Promise<Generated> {
-    const g = await generateWithAi(question, candidates);
+  async generate(question, candidates: Candidate[], ctx: EngineContext): Promise<Generated> {
+    const g = await generateWithAi(question, candidates, ctx.contextBlock);
     const v = validateCitations(g.out, candidates.length);
     if (!v.ok) return { unanswerable: true, reason: v.reason, sentences: [], tokensIn: g.tokensIn, tokensOut: g.tokensOut, usd: g.usd };
     return {

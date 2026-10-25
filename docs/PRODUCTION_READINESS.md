@@ -85,6 +85,19 @@
 | Q129 | 언어판 | **채택**: 영문 canonical만 수집·청크, 다른 언어 URL은 매핑만. 생성은 한국어로 |
 | Q130 | 골든 확장 | **채택**: 공식 문서 픽스처 3건·청크 + 질문 10문항을 하네스에 추가(총 20문항). 임베딩 도입 판단의 기준 |
 | Q131 | 구현 순서 | **채택**: ADR-014. ① 채택·코드 → ② 청크 테이블·`docs.index` → ③ own official Hit·수화·D 등급·발췌 → ④ Silver 자동 등록 → ⑤ 골든 20문항 → 2단계 임베딩·범위 확장 |
+| Q132 | F11 v1 범위 | **채택(2026-10-25)**: 용어·규칙 먼저, 결정·담당자는 v1 후반. 유료 버전 정의 "Claude 도입·운영의 컨텍스트 층"(JP_CASES_SYNTHESIS §3) |
+| Q137 | F11 저장 모델 | **채택**: 새 테이블 `tenant_context_records`(분류 B: kind decision/glossary/member/rule, title, body_md, synonyms[]·english[], status active/superseded, supersedes, source_refs JSON, effective_from, created_by). `contents` 타입은 늘리지 않음 |
+| Q138 | F11 권한·게이트 | **채택**: 관리자가 /app/admin에서 작성·개정, 임직원 읽기, 운영자 읽기·수정(감사). 사내 FAQ와 같은 게이트(길이·이메일/전화 차단·마스킹 사전). 담당자 레코드는 역할·부서·사내 연락 경로만(개인 이메일·전화 없음) |
+| Q139 | F11 주입 방식 | **채택**: 질문과 토큰이 겹치는 상위 5건(≤1,500자)을 "사내 컨텍스트" 블록으로 생성 프롬프트 후보 앞에. 인용·등급 대상 아님. 답변 아래 "사내 규칙" 카드(직반환 경로에도). 프롬프트 규칙: 사내 컨텍스트가 우선하되 사실·수치는 후보에서만 |
+| Q140 | 용어집 → 검색 확장 | **채택**: 테넌트 용어의 synonyms·english를 Gold·공식 청크 검색 토큰에 합침(코드 상수 사전 + 테넌트 사전). 골든에 테넌트 용어 픽스처 3건 추가해 전후 측정 |
+| Q141 | 결정 개정·근거 | **채택**: 덮어쓰기 금지, 새 레코드 + supersede. 근거 필드 필수(URL·회의 일자·문의 id 또는 "관리자 기록 YYYY-MM-DD"). 뒤집힌 결정도 목록에 남음 |
+| Q133 | F12 ① 내보내기 내용·형식 | **채택**: 공용 Gold FAQ + 테넌트 FAQ + F11 active. 공식 문서 발췌 본문 제외(링크만, §9-4). ZIP = index.md + frontmatter Markdown(type,id,title,tier,valid_from,verified_at,official_refs[url],source,applies_to,updated) + .txt 한 벌 + README(Projects 지식 올리는 법) |
+| Q142 | F12 생성·갱신 | **채택**: /app/admin 버튼 → 작업 `tenant.context_export` → ObjectStore → 다운로드. 24시간 캐시, Gold·F11 변경 시 무효. 자동 주기 없음(v1) |
+| Q143 | 다운로드 게이트(G1 확장) | **채택**: `defineRoute(name, roles, handler)` 래퍼로 `GET /api/exports/:id`(세션·역할·테넌트 검사 → 서명 URL/스트림). 라우트 테스트는 healthz·readyz + defineRoute 래핑만 허용. 다운로드 감사 `export.download`. 오프보딩 내보내기 다운로드도 같은 규칙 |
+| Q144 | 내보내기 안전장치 | **채택**: RLS·FAQ/F11 게이트가 전제. 파일 머리말 "출처: Claude 도입 네비게이터 · 기준일 · 사내 공유용", ZIP 이름은 테넌트 id 앞 8자 |
+| Q145 | MCP(v2) 설계 전제 | **채택**: Streamable HTTP, 읽기 전용 도구 2개(ask_navigator·search_faq), 테넌트별 고정 토큰(요청 헤더)으로 시작·사용자 식별 없음, 계량 source=mcp·월 상한 공유, DN-3 뒤 공용 노출·Anthropic IP 허용 목록, OAuth(Cognito)는 그다음. 영업 순서 ① 내보내기→Projects ② MCP |
+| Q135 | 근거 경로 뷰 | **채택**: /insights에 FAQ 1건의 상·하위 연결 목록(v1 후반). 그래프는 v2 |
+| Q136 | 영업 덱 보강 | **채택**: 고객 소개 덱 10장에 도입 검토 질문 5·절차 5단계, PRD §2-2에 연속성(인수인계) 행. DM-87 톤. F11·F12 구현과 분리된 작은 작업 |
 | O2 | **공식 문서 변경이 검수 업무를 폭발시킨다** | 25건을 매일 감시, 한 문서가 FAQ 수십 건을 재확인 대기로 만듦 | 담당자가 못 따라가 "재확인 필요"가 쌓이면 신뢰 표시가 무의미 | 변경 영향도 분류(숫자·정책 변경 우선), 재확인 대기 SLA와 적체 알림, 일괄 해소 UI(구현됨), AI diff 요약(크레딧 후) | 높음 | — |
 | O3 | **AI 비용 폭주** | 상한은 전역 일 $5 하나, 테넌트 구분 없음 | 한 고객·한 버그가 월 비용을 날림 | 테넌트·전체 상한, 질문당 토큰 상한(구현됨), 캐시(구현됨), 상한 임박 알림, 상한 도달 시 직반환만 동작 | 높음 | Q96 |
 | O4 | **모델·API 수명** | 모델 ID는 환경 변수, 단가는 코드 상수(`PRICE`)·추정 포함 | 모델 폐기·단가 변경 시 답변 중단·원가 오산 | 모델 ID·단가를 설정 테이블로, 폐기 공지 구독, 모델 교체 시 골든 세트 회귀 평가 | 중간 | — |
