@@ -48,7 +48,8 @@
 | 문서 | 설명 |
 |------|------|
 | [deck/claude-nav_전체흐름_설계안_2026.10.23.pptx](deck/claude-nav_전체흐름_설계안_2026.10.23.pptx) | 전체 흐름 설계안 v0.3 26장 (내부 기획용): 전체 구조·문의창구 흐름·답변 엔진 2트랙·고객 화면·화면 지도·기능 명세 F1~F10·데이터 모델·기반 공사 B0~B8·기술 구조·운영 흐름·로드맵. PDF 동봉. 빌드 `node docs/deck/make_design_deck_v03.js` (v0.1 14장·v0.2 21장은 같은 폴더) |
-| [golden/README.md](golden/README.md) | 골든 세트 하네스(S1-5): 가짜 FAQ 픽스처·질문 10문항·실행 결과(runs/)·판정 CSV. `npm run golden` |
+| [golden/README.md](golden/README.md) | 골든 세트 하네스(S1-5·ADR-014 ⑤): 가짜 FAQ·공식 문서 픽스처, 질문 20문항, 실행 결과(runs/)·판정 CSV, 검색 재현율. `npm run golden` |
+| [golden/EMBEDDING_DECISION_2026-10-25.md](golden/EMBEDDING_DECISION_2026-10-25.md) | 임베딩 도입 판단 자료(Q121): 20문항 재현율 실측, 선택지 A 어휘 사전 / B 임베딩(DN-4) / C 번역, 합격 기준 |
 | [deck/make_design_deck.js](deck/make_design_deck.js) | 덱 빌드 스크립트. 수정은 여기서, PDF는 출력 전용 |
 
 ## 콘텐츠 문서

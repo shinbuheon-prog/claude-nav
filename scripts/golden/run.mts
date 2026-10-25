@@ -6,21 +6,29 @@
 import fs from "node:fs";
 import path from "node:path";
 import { ask, type AskResult } from "../../src/lib/ask/ask";
-import { closeDb, ctxOperator, ctxTenant, db, runAs } from "../../src/lib/tenancy";
+import { ownEngine } from "../../src/lib/answer/own";
+import { recordFetch } from "../../src/lib/docs/check";
+import { hashBody, normalizeBody } from "../../src/lib/docs/diff";
+import { indexPending } from "../../src/lib/docs/index";
+import { closeDb, ctxOperator, ctxSystem, ctxTenant, db, runAs } from "../../src/lib/tenancy";
 
 const ROOT = path.resolve(import.meta.dirname, "../../docs/golden");
 const RUNS = path.join(ROOT, "runs");
 const TENANT_PREFIX = "골든 세트";
 
 type Fixture = { title: string; body: string; category: string; validFrom: string };
+type OfficialFixture = { code: string; title: string; url: string; body: string };
 type Question = { id: string; question: string; plan?: string; category: string; expect: { contentTitles?: string[]; officialRefs?: string[]; unanswerable?: boolean }; note?: string };
 type Row = {
-  id: string; question: string; plan: string | null; engine: string; stage: AskResult["stage"]; reason: string | null;
-  citedTitles: string[]; citationCount: number; expectHit: boolean | null; sourceMissing: boolean; tier: string | null;
+  id: string; question: string; plan: string | null; lang: "ko" | "en"; engine: string; stage: AskResult["stage"]; reason: string | null;
+  citedTitles: string[]; citedCodes: string[]; citationCount: number; expectHit: boolean | null; sourceMissing: boolean; tier: string | null;
+  /** (Q121·Q130) 엔진 검색 결과에서 기대 출처가 처음 나온 순위(1부터). 없으면 null. AI 생성과 무관한 검색 재현율 지표 */
+  recallRank: number | null; expectKind: "gold" | "official" | "none";
   latencyMs: number; tokensIn: number; tokensOut: number; usd: number; notice: string; answerHead: string;
 };
 type Run = { at: string; engine: string; tenant: string; label: string | null; provider: string | null; rows: Row[]; summary: Summary; verdicts?: { O: number; X: number; hold: number; wrongRate: number | null } };
-type Summary = { n: number; stages: Record<string, number>; sourceMissing: number; expectHit: number; expectTotal: number; p50Ms: number; p95Ms: number; usd: number; tokensIn: number; tokensOut: number };
+type Recall = { n: number; at1: number; at5: number; at8: number; miss: number };
+type Summary = { n: number; stages: Record<string, number>; tiers: Record<string, number>; sourceMissing: number; expectHit: number; expectTotal: number; recall: { all: Recall; gold: Recall; official: Recall; ko: Recall; en: Recall; officialKo: Recall; officialEn: Recall }; p50Ms: number; p95Ms: number; usd: number; tokensIn: number; tokensOut: number };
 
 function arg(name: string, dflt?: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -30,12 +38,21 @@ const readJsonl = <T,>(file: string): T[] => fs.readFileSync(file, "utf8").split
 const pct = (xs: number[], p: number) => { if (!xs.length) return 0; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor(p * s.length))]; };
 const kstDay = () => new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
 
+const hasKo = (s: string) => /[\u3131-\uD79D]/.test(s);
+function recallOf(rows: Row[]): Recall {
+  const xs = rows.filter((r) => r.expectKind !== "none");
+  const at = (k: number) => xs.filter((r) => r.recallRank !== null && r.recallRank <= k).length;
+  return { n: xs.length, at1: at(1), at5: at(5), at8: at(8), miss: xs.filter((r) => r.recallRank === null).length };
+}
 function summarize(rows: Row[]): Summary {
   const stages: Record<string, number> = {};
-  for (const r of rows) stages[r.stage] = (stages[r.stage] ?? 0) + 1;
+  const tiers: Record<string, number> = {};
+  for (const r of rows) { stages[r.stage] = (stages[r.stage] ?? 0) + 1; if (r.tier) tiers[r.tier] = (tiers[r.tier] ?? 0) + 1; }
   const lat = rows.map((r) => r.latencyMs);
+  const off = rows.filter((r) => r.expectKind === "official");
   return {
-    n: rows.length, stages,
+    n: rows.length, stages, tiers,
+    recall: { all: recallOf(rows), gold: recallOf(rows.filter((r) => r.expectKind === "gold")), official: recallOf(off), ko: recallOf(rows.filter((r) => r.lang === "ko")), en: recallOf(rows.filter((r) => r.lang === "en")), officialKo: recallOf(off.filter((r) => r.lang === "ko")), officialEn: recallOf(off.filter((r) => r.lang === "en")) },
     sourceMissing: rows.filter((r) => r.sourceMissing).length,
     expectHit: rows.filter((r) => r.expectHit === true).length,
     expectTotal: rows.filter((r) => r.expectHit !== null).length,
@@ -55,15 +72,20 @@ function renderMd(run: Run): string {
     "| 지표 | 값 |", "|---|---|",
     `| 단계 분포 | ${Object.entries(s.stages).map(([k, v]) => `${k} ${v}`).join(" · ")} |`,
     `| 출처 누락(답했는데 인용 없음) | ${s.sourceMissing} |`,
-    `| 기대 출처 적중 | ${s.expectHit} / ${s.expectTotal} |`,
+    `| 기대 출처 적중(답변 인용 기준) | ${s.expectHit} / ${s.expectTotal} |`,
+    `| 등급 분포 | ${Object.entries(s.tiers).map(([k, v]) => `${k} ${v}`).join(" · ") || "-"} |`,
+    `| 검색 재현율 전체 @1 / @5 / @8 (n) | ${s.recall.all.at1} / ${s.recall.all.at5} / ${s.recall.all.at8} (${s.recall.all.n}) · 미검출 ${s.recall.all.miss} |`,
+    `| 검색 재현율 Gold 기대 | @1 ${s.recall.gold.at1} / @5 ${s.recall.gold.at5} (${s.recall.gold.n}) |`,
+    `| 검색 재현율 공식 문서 기대 | @1 ${s.recall.official.at1} / @5 ${s.recall.official.at5} / @8 ${s.recall.official.at8} (${s.recall.official.n}) · 미검출 ${s.recall.official.miss} |`,
+    `| 공식 문서 기대 — 한국어 / 영어 질문 | ko @5 ${s.recall.officialKo.at5}/${s.recall.officialKo.n} (미검출 ${s.recall.officialKo.miss}) · en @5 ${s.recall.officialEn.at5}/${s.recall.officialEn.n} (미검출 ${s.recall.officialEn.miss}) |`,
     `| 지연 p50 / p95 | ${s.p50Ms} ms / ${s.p95Ms} ms |`,
     `| 토큰 in / out · 비용 | ${s.tokensIn} / ${s.tokensOut} · $${s.usd.toFixed(4)} |`,
     ...(run.verdicts ? [`| 사람 판정 O / X / 보류 · 오답률 | ${run.verdicts.O} / ${run.verdicts.X} / ${run.verdicts.hold} · ${run.verdicts.wrongRate === null ? "판정 없음" : `${(run.verdicts.wrongRate * 100).toFixed(1)}%`} |`] : []),
     "",
-    "| # | 질문 | 단계 | 사유 | 인용 제목 | 기대 적중 | 등급 | 지연 ms | 비용 |", "|---|---|---|---|---|---|---|---|---|",
-    ...run.rows.map((r) => `| ${r.id} | ${r.question} | ${r.stage} | ${r.reason ?? ""} | ${r.citedTitles.join("<br>") || "-"} | ${r.expectHit === null ? "-" : r.expectHit ? "O" : "X"} | ${r.tier ?? "-"} | ${r.latencyMs} | ${r.usd ? `$${r.usd.toFixed(4)}` : "-"} |`),
+    "| # | 언어 | 질문 | 단계 | 사유 | 인용 | 기대 적중 | 검색 순위 | 등급 | 지연 ms | 비용 |", "|---|---|---|---|---|---|---|---|---|---|---|",
+    ...run.rows.map((r) => `| ${r.id} | ${r.lang} | ${r.question} | ${r.stage} | ${r.reason ?? ""} | ${[...r.citedTitles, ...r.citedCodes].join("<br>") || "-"} | ${r.expectHit === null ? "-" : r.expectHit ? "O" : "X"} | ${r.expectKind === "none" ? "-" : r.recallRank ?? "미검출"} | ${r.tier ?? "-"} | ${r.latencyMs} | ${r.usd ? `$${r.usd.toFixed(4)}` : "-"} |`),
     "",
-    "출처 누락 = 단계가 확인 필요·오류가 아닌데 인용이 0건. 기대 적중 = questions.jsonl의 contentTitles가 모두 인용에 들어 있음(unanswerable 기대는 단계가 unanswerable이면 적중).",
+    "출처 누락 = 단계가 확인 필요·오류가 아닌데 인용이 0건. 기대 적중 = questions.jsonl의 contentTitles(또는 officialRefs 코드)가 모두 인용에 들어 있음(unanswerable 기대는 단계가 unanswerable이면 적중). 검색 순위 = 엔진 search 결과에서 기대 출처(Gold 제목 또는 공식 문서 코드의 청크)가 처음 나온 순위 — AI 생성 가능 여부와 무관한 재현율 지표(Q121 임베딩 판단용).",
   ];
   return lines.join("\n") + "\n";
 }
@@ -89,6 +111,39 @@ async function seedFixtures(tenantId: string, fixtures: Fixture[]) {
   });
 }
 
+/** 공식 문서 픽스처(가짜 문서 3건)를 official_docs로 올리고 기준선 스냅샷·청크를 만든다. docs.check가 수집하지 않도록 failCount를 높여 둔다. */
+async function seedOfficialFixtures(fixtures: OfficialFixture[]): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  await runAs(ctxSystem(null, "golden-harness"), async () => {
+    for (const f of fixtures) {
+      const body = normalizeBody(f.body), hash = hashBody(body);
+      const doc = await db.officialDoc.upsert({
+        where: { url: f.url },
+        create: { url: f.url, title: f.title, code: f.code, tier: "listed", watch: true, relatedQ: [], failCount: 99, lastError: "골든 세트 픽스처 — 실제 수집 대상 아님" },
+        update: { title: f.title, code: f.code, failCount: 99, lastError: "골든 세트 픽스처 — 실제 수집 대상 아님" },
+        select: { id: true, contentHash: true },
+      });
+      if (doc.contentHash !== hash) await recordFetch(doc.id, f.code, body, hash, Buffer.byteLength(body), null);
+      ids.set(f.code, doc.id);
+    }
+    await indexPending([...ids.values()]);
+  });
+  return ids;
+}
+
+/** 기대 출처의 id 집합: Gold 제목 → contents.id, 공식 코드 → 그 문서의 청크 id */
+async function expectedIds(q: Question, tenantId: string): Promise<{ kind: "gold" | "official" | "none"; ids: Set<string> }> {
+  if (q.expect.contentTitles?.length) {
+    const rows = await runAs(ctxOperator(tenantId), () => db.content.findMany({ where: { title: { in: q.expect.contentTitles }, status: "published" }, select: { id: true } }));
+    return { kind: "gold", ids: new Set(rows.map((r) => r.id)) };
+  }
+  if (q.expect.officialRefs?.length) {
+    const rows = await runAs(ctxOperator(), () => db.officialDocChunk.findMany({ where: { doc: { code: { in: q.expect.officialRefs } } }, select: { id: true } }));
+    return { kind: "official", ids: new Set(rows.map((r) => r.id)) };
+  }
+  return { kind: "none", ids: new Set() };
+}
+
 async function setEngine(tenantId: string, engine: string) {
   // S1-3 뒤: answer.engine entitlement. 열이 아직 없으면(리팩터 전 잠금 실행) own만 허용하고 건너뛴다.
   try {
@@ -105,9 +160,11 @@ async function runOnce(): Promise<Run> {
   const label = arg("label") ?? null;
   const limit = Number(arg("limit", "0"));
   const fixtures = readJsonl<Fixture>(path.join(ROOT, "fixtures.jsonl"));
+  const officialFixtures = readJsonl<OfficialFixture>(path.join(ROOT, "official_fixtures.jsonl"));
   const questions = readJsonl<Question>(path.join(ROOT, "questions.jsonl")).slice(0, limit > 0 ? limit : undefined);
   const tenantId = await ensureTenant(tenantName);
   await seedFixtures(tenantId, fixtures);
+  await seedOfficialFixtures(officialFixtures);
   await setEngine(tenantId, engine);
   const { aiStatus } = await import("../../src/lib/ai/provider");
   const provider = aiStatus();
@@ -116,17 +173,28 @@ async function runOnce(): Promise<Run> {
     const t0 = Date.now();
     const r = await runAs(ctxTenant(tenantId, "member", "golden-harness"), () => ask(q.question, { plan: q.plan ?? null }));
     const latencyMs = Date.now() - t0;
-    const citedTitles = r.citations.map((c) => c.title);
+    const citedTitles = r.citations.filter((c) => c.kind !== "official").map((c) => c.title);
+    const citedCodes = r.citations.filter((c) => c.kind === "official").map((c) => c.docCode ?? "?");
     const answered = r.stage !== "unanswerable" && r.stage !== "error";
     let expectHit: boolean | null = null;
     if (q.expect.unanswerable) expectHit = r.stage === "unanswerable";
     else if (q.expect.contentTitles?.length) expectHit = q.expect.contentTitles.every((t) => citedTitles.includes(t));
+    else if (q.expect.officialRefs?.length) expectHit = q.expect.officialRefs.every((c) => citedCodes.includes(c));
+    // 검색 재현율: 답변 엔진의 search 결과(수화 전)에서 기대 출처가 처음 나온 순위
+    const exp = await expectedIds(q, tenantId);
+    let recallRank: number | null = null;
+    if (exp.kind !== "none" && engine === "own") {
+      // 순위는 같은 종류(gold/official) 안에서 센다 — own.search는 Gold를 먼저 돌려주므로 섞어 세면 공식 청크가 항상 뒤로 밀린다
+      const hits = (await runAs(ctxTenant(tenantId, "member", "golden-harness"), () => ownEngine.search(q.question, { tenantId, plan: q.plan ?? null, limit: 20 }))).filter((h) => (h.kind ?? "gold") === exp.kind);
+      const i = hits.findIndex((h) => exp.ids.has(h.contentId));
+      recallRank = i >= 0 ? i + 1 : null;
+    }
     rows.push({
-      id: q.id, question: q.question, plan: q.plan ?? null, engine: (r as AskResult & { engine?: string }).engine ?? engine, stage: r.stage, reason: r.reason ?? null,
-      citedTitles, citationCount: r.citations.length, expectHit, sourceMissing: answered && r.citations.length === 0, tier: r.tier,
+      id: q.id, question: q.question, plan: q.plan ?? null, lang: hasKo(q.question) ? "ko" : "en", engine: (r as AskResult & { engine?: string }).engine ?? engine, stage: r.stage, reason: r.reason ?? null,
+      citedTitles, citedCodes, citationCount: r.citations.length, expectHit, sourceMissing: answered && r.citations.length === 0, tier: r.tier, recallRank, expectKind: exp.kind,
       latencyMs, tokensIn: r.tokensIn, tokensOut: r.tokensOut, usd: r.usd, notice: r.notice, answerHead: r.answer.slice(0, 120),
     });
-    process.stdout.write(`${q.id} ${r.stage.padEnd(13)} ${String(latencyMs).padStart(5)}ms  ${citedTitles[0] ?? r.reason ?? ""}\n`);
+    process.stdout.write(`${q.id} ${r.stage.padEnd(13)} ${String(latencyMs).padStart(5)}ms  rank=${exp.kind === "none" ? "-" : (recallRank ?? "miss")}  ${citedTitles[0] ?? citedCodes[0] ?? r.reason ?? ""}\n`);
   }
   // 미해결 큐 오염 방지: 이 테넌트의 문의는 지운다
   await runAs(ctxOperator(tenantId), async () => { await db.inquiry.deleteMany({ where: { tenantId } }); });
@@ -176,6 +244,8 @@ function compare(a: string, b: string) {
   const pass = B.summary.sourceMissing === 0 && (wrongA !== null && wrongB !== null ? wrongB <= wrongA : null);
   console.log(`Q105: 출처 누락 B=${B.summary.sourceMissing} (0 필요) · 오답률 A=${wrongA ?? "판정 없음"} B=${wrongB ?? "판정 없음"} → ${pass === null ? "판정 입력 필요(--score)" : pass ? "통과" : "불통과"}`);
   console.log(`지연 p50/p95: A ${A.summary.p50Ms}/${A.summary.p95Ms} ms · B ${B.summary.p50Ms}/${B.summary.p95Ms} ms · 비용 A $${A.summary.usd} · B $${B.summary.usd}`);
+  const rc = (r?: Recall) => (r ? `@1 ${r.at1} · @5 ${r.at5} · 미검출 ${r.miss} (n ${r.n})` : "-");
+  console.log(`검색 재현율(전체): A ${rc(A.summary.recall?.all)} · B ${rc(B.summary.recall?.all)}`);
 }
 
 if (process.env.NODE_ENV === "production") { console.error("운영 빌드에서는 골든 하네스를 실행하지 않습니다."); process.exit(1); }

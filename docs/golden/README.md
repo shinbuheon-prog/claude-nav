@@ -6,10 +6,11 @@
 | 파일 | 내용 |
 |---|---|
 | `fixtures.jsonl` | 하네스가 전용 테넌트에 Gold로 심는 **가짜 FAQ**. 제목은 `(골든)`으로 시작하고 실제 제품 사실·고객명을 담지 않는다 |
-| `questions.jsonl` | 한 줄 = `{id, question, plan?, category, expect:{contentTitles?, officialRefs?, unanswerable?}, note}`. 기대 출처는 **제목**(id는 환경마다 다름) |
+| `questions.jsonl` | 한 줄 = `{id, question, plan?, category, expect:{contentTitles?, officialRefs?, unanswerable?}, note}`. 기대 출처는 **제목**(Gold) 또는 **문서 코드**(공식, `G-0n`). G01~G10 Gold, G11~G18 공식 전용(한·영 짝), G19~G20 Gold·공식 중복(Gold 우선 확인) |
+| `official_fixtures.jsonl` | 하네스가 `official_docs`(코드 `G-0n`, failCount 99라 docs.check가 건너뜀)로 올리고 기준선 스냅샷·헤딩 청크를 만드는 **가짜 공식 문서 3건**(ADR-014 ⑤) |
 | `runs/<날짜>_<engine>[_<label>].json` · `.md` · `.verdicts.csv` | 실행 결과. CSV의 `verdict` 열(O/X/hold)을 채운 뒤 `--score`로 다시 읽는다 |
 
-지금은 가짜 FAQ 10문항이다. 76문항 승인 뒤 R1-7의 54문항(즉답 39 + FAQ 덱 15)으로 바꾼다 — 그때도 고객명은 넣지 않는다(커밋 훅이 막는다).
+지금은 가짜 FAQ 10문항 + 공식 문서 10문항 = 20문항이다. 결과의 **검색 순위(recallRank)**는 AI 생성과 무관하게 엔진 `search`가 기대 출처를 같은 종류(gold/official) 안에서 몇 번째로 돌려줬는지이며, 임베딩 도입 판단(Q121)의 근거다 — 판단 자료는 `EMBEDDING_DECISION_2026-10-25.md`. 76문항 승인 뒤 R1-7의 54문항(즉답 39 + FAQ 덱 15)으로 바꾼다 — 그때도 고객명은 넣지 않는다(커밋 훅이 막는다).
 
 ## 명령
 ```bash
