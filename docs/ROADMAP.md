@@ -25,7 +25,7 @@
 - [x] ② 헤딩 청크 `official_doc_chunks`(분류 C, tsvector+trigram) + `docs.index` 작업(변경 문서만, 일 1회 안전망) — 2026-10-25
 - [x] ③ own `search`의 official Hit(kind) + 수화 + 컨텍스트 Gold 8·공식 4 + 등급 D "공식 문서 발췌·당사 검수 전" + 발췌 300자 + D 캐시 무효 — 2026-10-25
 - [x] ④ D 등급 답 → `qa_candidates` 자동 등록(공용·하루 20건·정규화 질문 1회, meta.auto.refs → 승인 시 공식 근거 기본값) — 2026-10-25
-- [x] ⑤ 골든 20문항(공식 픽스처 3건·질문 10) 측정 — 2026-10-25: Gold @1 10/11, 공식(영어) @1 4/4, 공식(한국어) @1 1/4·미검출 3 → 판단 자료 `docs/golden/EMBEDDING_DECISION_2026-10-25.md`(권장: 어휘 사전 먼저, 임베딩은 DN-4 뒤 Cohere multilingual)
+- [x] ⑤ 골든 20문항(공식 픽스처 3건·질문 10) 측정 — 2026-10-25: Gold @1 10/11, 공식(영어) @1 4/4, 공식(한국어) @1 1/4·미검출 3 → 판단 자료 `docs/golden/EMBEDDING_DECISION_2026-10-25.md`(권장: 어휘 사전 먼저, 임베딩은 DN-4 뒤 Cohere multilingual) → **A안 적용 후 공식(한국어) @5 4/4·미검출 0, 20/20 동일**. 임베딩은 54문항 확장 뒤 재측정
 - [ ] 2단계(§9-4·§9-10 뒤): 임베딩(`AiProvider.embed`, DN-4), claude.com 가격·마케팅, trust center·academy·PDF
 
 ## STORM 연동 고도화 (2026-10-23 제안, 결정 대기 Q99~Q107) — [STORM_DIRECTION.md](STORM_DIRECTION.md)

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { db } from "../tenancy";
 import { tokenize } from "./normalize";
+import { expandQuestion } from "./glossary";
 import { planFit } from "../review/meta";
 import { contentTier, freshness, freshnessScore, type FreshStage, type Tier } from "../trust";
 
@@ -125,9 +126,9 @@ type ChunkRow = {
 
 const OW = { head: num("ASK_W_OFF_HEAD", 0.4), tokens: num("ASK_W_OFF_TOKENS", 0.3), rank: num("ASK_W_OFF_RANK", 0.2), text: num("ASK_W_OFF_TEXT", 0.1) };
 
-function selectChunks(question: string, tokenArr: string[], where: Prisma.Sql, tail: Prisma.Sql) {
+function selectChunks(question: string, tokenArr: string[], where: Prisma.Sql, tail: Prisma.Sql, tsq = latinOrQuery(question)) {
   return db.$queryRaw<ChunkRow[]>(Prisma.sql`
-    WITH q AS (SELECT ${question}::text AS text, ${tokenArr}::text[] AS toks, plainto_tsquery('english', ${question}) AS tsq)
+    WITH q AS (SELECT ${question}::text AS text, ${tokenArr}::text[] AS toks, websearch_to_tsquery('english', ${tsq}) AS tsq)
     SELECT ch.id, ch.doc_id, ch.chunk_idx, ch.heading_path, ch.anchor, ch.text, ch.source_hash, d.code, d.title AS doc_title, d.url, d.indexed_at,
            word_similarity(q.text, ch.heading_path) AS sim_head,
            word_similarity(q.text, left(ch.text, 600)) AS sim_text,
@@ -168,18 +169,32 @@ export function officialCandidate(r: ChunkRow, tokenCount: number): Candidate {
   };
 }
 
-/** 공식 문서 청크 검색(어휘·전문검색, 임베딩은 2단계). 점수 0인 행은 돌려주지 않는다. */
+/** 한국어 질문 → 영문 검색어 사전(A안)을 더한 검색 입력. 사전에 걸린 것이 없으면 원 질문 그대로. */
+/** 전문검색 질의: 라틴 문자 단어만 OR로 묶는다. 한국어 토큰은 영문 tsv에 없어 AND(plainto)면 전부 실패하고, "SCIM으로"처럼 조사가 붙은 약어는 라틴 부분만 쓴다. 없으면 어떤 행에도 맞지 않는 질의. */
+export function latinOrQuery(text: string): string {
+  const words = [...new Set((text.toLowerCase().match(/[a-z][a-z0-9-]{1,}/g) ?? []).filter((w) => w.length >= 2))];
+  return words.length ? words.join(" OR ") : "zzznomatchzzz";
+}
+
+function officialQuery(question: string): { text: string; tokenArr: string[] } {
+  const x = expandQuestion(question);
+  // 토큰: 원 질문 토큰 + 사전 영문 검색어 + 조사가 붙은 라틴 약어의 라틴 부분("SCIM으로" → "scim")
+  const latinParts = tokensFor(question).flatMap((tk) => tk.match(/[A-Za-z][A-Za-z0-9-]+/g) ?? []).map((w) => w.toLowerCase());
+  return { text: x.text, tokenArr: [...new Set([...tokensFor(question), ...x.extraTokens, ...latinParts])] };
+}
+
+/** 공식 문서 청크 검색(어휘·전문검색 + 한→영 사전, 임베딩은 2단계). 점수 0인 행은 돌려주지 않는다. */
 export async function retrieveOfficial(question: string, limit = 8): Promise<Candidate[]> {
-  const tokenArr = tokensFor(question);
-  const rows = await selectChunks(question, tokenArr, Prisma.sql`AND (ch.tsv @@ q.tsq OR word_similarity(q.text, ch.heading_path) > 0.2 OR EXISTS (SELECT 1 FROM unnest(q.toks) t WHERE ch.heading_path ILIKE '%' || t || '%'))`, Prisma.sql`LIMIT ${limit * 4}`);
+  const { text, tokenArr } = officialQuery(question);
+  const rows = await selectChunks(text, tokenArr, Prisma.sql`AND (ch.tsv @@ q.tsq OR word_similarity(q.text, ch.heading_path) > 0.2 OR EXISTS (SELECT 1 FROM unnest(q.toks) t WHERE ch.heading_path ILIKE '%' || t || '%'))`, Prisma.sql`LIMIT ${limit * 4}`);
   return rows.map((r) => officialCandidate(r, tokenArr.length)).filter((c) => c.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
 /** 수화: 엔진이 돌려준 청크 id를 다시 읽는다(분류 C라 모두 읽을 수 있지만, 지워진 id·감시 해제 문서는 빠진다). 엔진이 준 순서를 지킨다. */
 export async function retrieveOfficialByIds(question: string, ids: string[]): Promise<Candidate[]> {
   if (!ids.length) return [];
-  const tokenArr = tokensFor(question);
-  const rows = await selectChunks(question, tokenArr, Prisma.sql`AND ch.id = ANY(${ids}::uuid[])`, Prisma.empty);
+  const { text, tokenArr } = officialQuery(question);
+  const rows = await selectChunks(text, tokenArr, Prisma.sql`AND ch.id = ANY(${ids}::uuid[])`, Prisma.empty);
   const byId = new Map(rows.map((r) => [r.id, officialCandidate(r, tokenArr.length)]));
   return ids.map((id) => byId.get(id)).filter((c): c is Candidate => !!c);
 }
