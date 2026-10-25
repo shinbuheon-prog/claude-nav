@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerTier, contentTier, cycleDays, freshness, freshnessScore, pickDirect, type Contender } from "../src/lib/trust";
+import { TIER_RANK, answerTier, contentTier, cycleDays, freshness, freshnessScore, pickDirect, type Contender } from "../src/lib/trust";
 import { composeNotice } from "../src/lib/ask/notice";
 import { validityNotice } from "../src/lib/ask/answer";
 import { accuracy, kstDay, questionKey, ratio } from "../src/lib/insights/metrics";
@@ -20,12 +20,18 @@ describe("권위 등급 (RV-46·60)", () => {
 
 describe("답변 전체 등급 (RV-48)", () => {
   it("인용 중 가장 낮은 등급", () => {
-    expect(answerTier(["A", "B", "A"])).toEqual({ tier: "B", onlyC: false });
-    expect(answerTier(["A", "C"])).toEqual({ tier: "C", onlyC: false });
+    expect(answerTier(["A", "B", "A"])).toEqual({ tier: "B", onlyC: false, onlyD: false });
+    expect(answerTier(["A", "C"])).toEqual({ tier: "C", onlyC: false, onlyD: false });
   });
   it("모두 C일 때만 담당자 검수 전 경고 대상", () => {
-    expect(answerTier(["C", "C"])).toEqual({ tier: "C", onlyC: true });
-    expect(answerTier([])).toEqual({ tier: null, onlyC: false });
+    expect(answerTier(["C", "C"])).toEqual({ tier: "C", onlyC: true, onlyD: false });
+    expect(answerTier([])).toEqual({ tier: null, onlyC: false, onlyD: false });
+  });
+  it("D(공식 문서 발췌)는 C보다 아래이고, 모두 D일 때만 onlyD (Q125)", () => {
+    expect(answerTier(["A", "D"]).tier).toBe("D");
+    expect(answerTier(["C", "D"])).toEqual({ tier: "D", onlyC: false, onlyD: false });
+    expect(answerTier(["D", "D"])).toEqual({ tier: "D", onlyC: false, onlyD: true });
+    expect(TIER_RANK.D).toBeLessThan(TIER_RANK.C);
   });
 });
 

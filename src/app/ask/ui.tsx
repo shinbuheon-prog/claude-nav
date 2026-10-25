@@ -70,9 +70,15 @@ function Result({ r }: { r: NonNullable<AskState>["result"] & object }) {
             <div className="mb-1 font-medium">출처</div>
             {r.citations.map((c) => (
               <div key={c.n} className="py-0.5">
-                [{c.n}] {c.title}{" "}
+                [{c.n}] {c.kind === "official" ? `${c.filename ?? ""} › ${c.headingPath ?? c.title}` : c.title}{" "}
                 {c.tier && <Badge variant={c.tier === "A" ? "default" : c.tier === "B" ? "secondary" : "destructive"} className="mr-1">{c.tier}</Badge>}
-                <span className="text-muted-foreground">· {c.filename ?? "—"} p.{c.pageNo ?? "—"} · 기준 {c.validFrom ?? "—"}{c.verifiedAt ? ` · 확인 ${c.verifiedAt}` : ""}{c.fresh ? ` · ${FRESH_LABEL[c.fresh]}` : ""}{c.reconfirmPending ? " · 원문 갱신, 재확인 중" : ""}</span>
+                {c.kind === "official" && (
+                  <div className="ml-4 text-muted-foreground">
+                    <span className="italic">공식 문서 발췌 · 당사 검수 전</span>{c.docCode ? ` · ${c.docCode}` : ""}{c.url && <a className="ml-2 underline" href={c.url} target="_blank" rel="noreferrer">원문 보기</a>}
+                    {c.excerpt && <p className="mt-0.5 whitespace-pre-wrap border-l pl-2">{c.excerpt}</p>}
+                  </div>
+                )}
+                {c.kind !== "official" && <span className="text-muted-foreground">· {c.filename ?? "—"} p.{c.pageNo ?? "—"} · 기준 {c.validFrom ?? "—"}{c.verifiedAt ? ` · 확인 ${c.verifiedAt}` : ""}{c.fresh ? ` · ${FRESH_LABEL[c.fresh]}` : ""}{c.reconfirmPending ? " · 원문 갱신, 재확인 중" : ""}</span>}
                 {c.officialRefs.length > 0 && (
                   <div className="ml-4 text-muted-foreground">
                     공식: {c.officialRefs.map((o) => <a key={o.code} className="underline mr-2" href={o.url} target="_blank" rel="noreferrer">{o.code} {o.title}</a>)}

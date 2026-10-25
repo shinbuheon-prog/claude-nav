@@ -5,9 +5,10 @@
 
 // ───────── 등급 ─────────
 
-export type Tier = "A" | "B" | "C";
-export const TIER_LABEL: Record<Tier, string> = { A: "A 공식 근거", B: "B 당사 검수", C: "C 운영자 작성" };
-const TIER_RANK: Record<Tier, number> = { A: 3, B: 2, C: 1 };
+/** ADR-014 ③ (Q125): D = 공식 문서 발췌만 근거로 한 답(당사 검수 전). 최저 등급 규칙에서 C 아래. 직반환 대상이 아니다. */
+export type Tier = "A" | "B" | "C" | "D";
+export const TIER_LABEL: Record<Tier, string> = { A: "A 공식 근거", B: "B 당사 검수", C: "C 운영자 작성", D: "D 공식 문서 발췌(검수 전)" };
+export const TIER_RANK: Record<Tier, number> = { A: 3, B: 2, C: 1, D: 0 };
 
 /**
  * RV-46: A = 공식 근거에 연결된 FAQ, B = 당사 검수(자료 기반)·공식 근거 없음, C = 운영자가 직접 쓴 답.
@@ -18,11 +19,11 @@ export function contentTier(c: { officialRefs: string[]; sourceKind?: string | n
   return c.sourceKind === "operator" ? "C" : "B";
 }
 
-/** RV-48: 답변 전체 등급은 인용 출처 중 가장 낮은 것. 모두 C면 onlyC (담당자 검수 전 경고 대상). */
-export function answerTier(tiers: Tier[]): { tier: Tier | null; onlyC: boolean } {
-  if (!tiers.length) return { tier: null, onlyC: false };
+/** RV-48: 답변 전체 등급은 인용 출처 중 가장 낮은 것. 모두 C면 onlyC(담당자 검수 전 경고), 모두 D면 onlyD(공식 문서 발췌만, Q125). */
+export function answerTier(tiers: Tier[]): { tier: Tier | null; onlyC: boolean; onlyD: boolean } {
+  if (!tiers.length) return { tier: null, onlyC: false, onlyD: false };
   const tier = tiers.reduce((lo, t) => (TIER_RANK[t] < TIER_RANK[lo] ? t : lo));
-  return { tier, onlyC: tiers.every((t) => t === "C") };
+  return { tier, onlyC: tiers.every((t) => t === "C"), onlyD: tiers.every((t) => t === "D") };
 }
 
 // ───────── 신선도 ─────────

@@ -7,7 +7,7 @@ export type Validated = { ok: boolean; sentences: { text: string; cites: number[
 
 const SYSTEM = `당신은 클래스메소드코리아의 Claude Enterprise 도입지원 문의창구입니다.
 규칙:
-- 아래 번호가 붙은 FAQ 후보 안의 사실만으로 답합니다. 후보에 없는 사실·수치·기능은 쓰지 않습니다.
+- 아래 번호가 붙은 후보(확정 FAQ 또는 공식 문서 발췌) 안의 사실만으로 답합니다. 후보에 없는 사실·수치·기능은 쓰지 않습니다. 확정 FAQ와 공식 문서 발췌가 다르면 확정 FAQ를 따릅니다.
 - 모든 문장에 근거가 된 후보 번호를 cites 배열로 붙입니다. 근거를 댈 수 없는 문장은 쓰지 않습니다.
 - 후보가 질문과 맞지 않으면 unanswerable=true로 답하고 sentences는 비웁니다. 추측하지 않습니다.
 - 한국어 경어체, 3~6문장. 단가·한도·모델명은 후보 문장 그대로 옮깁니다.`;
@@ -31,7 +31,9 @@ const TOOL = {
 
 export function buildContext(cands: Candidate[]): string {
   return cands
-    .map((c, i) => `[${i + 1}] Q: ${c.title}\nA: ${c.bodyMd}${c.validFrom ? `\n(시효 ${c.validFrom})` : ""}`)
+    .map((c, i) => c.kind === "official"
+      ? `[${i + 1}] 공식 문서 발췌 (${c.sourceRefs[0]?.filename ?? ""} › ${c.headingPath ?? c.title}):\n${c.bodyMd}`
+      : `[${i + 1}] Q: ${c.title}\nA: ${c.bodyMd}${c.validFrom ? `\n(시효 ${c.validFrom})` : ""}`)
     .join("\n\n");
 }
 

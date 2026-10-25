@@ -14,7 +14,9 @@ export type EngineName = (typeof ENGINE_NAMES)[number];
 export type EngineContext = { tenantId: string | null; plan: string | null; limit: number };
 
 /** 검색 결과 한 건. signals는 own의 점수 구성(디버그 표시용), 다른 엔진은 비워도 된다. */
-export type Hit = { contentId: string; score: number; signals?: { simTitle?: number; tokenRatio?: number; recency?: number } };
+/** kind: gold = contents(FAQ), official = official_doc_chunks(ADR-014 ③). 비우면 gold. contentId는 kind별 테이블의 id. */
+export type HitKind = "gold" | "official";
+export type Hit = { contentId: string; score: number; kind?: HitKind; signals?: { simTitle?: number; tokenRatio?: number; recency?: number } };
 
 export type GeneratedSentence = { text: string; cites: string[] };
 export type Generated = {

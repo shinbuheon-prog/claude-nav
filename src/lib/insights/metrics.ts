@@ -83,7 +83,7 @@ export async function computeLive(now = new Date()): Promise<Live> {
   });
   const kinds = new Map((await db.asset.findMany({ where: { id: { in: gold.map((g) => g.sourceAssetId).filter(Boolean) as string[] } }, select: { id: true, kind: true } })).map((a) => [a.id, a.kind]));
   const pending = await pendingByContent(gold.map((g) => g.id));
-  const tiers: Record<Tier, number> = { A: 0, B: 0, C: 0 };
+  const tiers: Record<Tier, number> = { A: 0, B: 0, C: 0, D: 0 };
   const goldByCategory: Record<string, number> = {};
   let dueSoon = 0, overdue = 0, stale = 0;
   for (const g of gold) {
@@ -121,8 +121,8 @@ export async function computeLive(now = new Date()): Promise<Live> {
 
   const goldTitle = new Map(gold.map((g) => [g.id, g.title]));
   const citedCount = new Map<string, number>();
-  const answerTiers: Record<Tier, number> = { A: 0, B: 0, C: 0 };
-  const rank: Record<Tier, number> = { A: 3, B: 2, C: 1 };
+  const answerTiers: Record<Tier, number> = { A: 0, B: 0, C: 0, D: 0 };
+  const rank: Record<Tier, number> = { A: 3, B: 2, C: 1, D: 0 };
   for (const i of inqs) {
     if (!isAnsweredStage(i.stage)) continue;
     const cites = (Array.isArray(i.citations) ? i.citations : []) as Cite[];

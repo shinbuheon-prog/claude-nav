@@ -55,7 +55,7 @@ async function InsightsPageImpl() {
   const conv = ratio(r.unresolvedConverted, r.unresolvedTotal);
   const officialCov = r.officialDenominator ? ratio(r.officialCited ?? 0, r.officialDenominator) : null;
   const chapters = Object.entries(r.chapter).sort((a, b) => a[0].localeCompare(b[0], "ko"));
-  const tierTotal = r.tiers.A + r.tiers.B + r.tiers.C;
+  const tierTotal = r.tiers.A + r.tiers.B + r.tiers.C + r.tiers.D;
   const answerTierTotal = live.answerTiers.A + live.answerTiers.B + live.answerTiers.C;
 
   return (
@@ -121,7 +121,7 @@ async function InsightsPageImpl() {
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm">출처 등급 구성 (RV-46)</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-xs">
-            {(["A", "B", "C"] as const).map((t) => (
+            {(["A", "B", "C", "D"] as const).map((t) => (
               <div key={t}>
                 <div className="flex justify-between"><span>Gold · {TIER_LABEL[t]}</span><span className="tabular-nums">{r.tiers[t]}건 ({pct(ratio(r.tiers[t], tierTotal))})</span></div>
                 <Bar value={ratio(r.tiers[t], tierTotal)} />

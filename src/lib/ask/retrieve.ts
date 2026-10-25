@@ -5,6 +5,8 @@ import { planFit } from "../review/meta";
 import { contentTier, freshness, freshnessScore, type FreshStage, type Tier } from "../trust";
 
 export type Candidate = {
+  /** gold = contents(FAQ) · official = official_doc_chunks (ADR-014 ③). 비우면 gold */
+  kind?: "gold" | "official";
   contentId: string;
   title: string;
   bodyMd: string;
@@ -21,7 +23,16 @@ export type Candidate = {
   tokenRatio: number;
   recency: number;
   score: number;
+  /** official 전용: 공식 URL(#앵커), 문서 코드, 헤딩 경로, 발췌(최대 OFFICIAL_EXCERPT_CHARS), 청크를 만든 본문 해시 */
+  url?: string;
+  docCode?: string | null;
+  headingPath?: string;
+  excerpt?: string;
+  sourceHash?: string;
 };
+
+export const EXCERPT_CHARS = Number(process.env.OFFICIAL_EXCERPT_CHARS ?? 300);
+export const excerptOf = (text: string, n = EXCERPT_CHARS) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
 
 const W = {
   title: num("ASK_W_TITLE", 0.5),
@@ -103,4 +114,72 @@ export function scoreRow(r: Row, tokenCount: number, now = new Date(), userPlan?
     recency,
     score: W.title * simTitle + W.tokens * tokenRatio + W.recency * recency + (userPlan ? W.plan * planFit(userPlan, r.applies_to ?? []) : 0),
   };
+}
+
+// ───────── 공식 문서 청크 (ADR-014 ③, Q123·Q128) ─────────
+
+type ChunkRow = {
+  id: string; doc_id: string; chunk_idx: number; heading_path: string; anchor: string | null; text: string; source_hash: string;
+  code: string | null; doc_title: string; url: string; indexed_at: Date | null; sim_head: number; sim_text: number; rank: number; hit: number;
+};
+
+const OW = { head: num("ASK_W_OFF_HEAD", 0.4), tokens: num("ASK_W_OFF_TOKENS", 0.3), rank: num("ASK_W_OFF_RANK", 0.2), text: num("ASK_W_OFF_TEXT", 0.1) };
+
+function selectChunks(question: string, tokenArr: string[], where: Prisma.Sql, tail: Prisma.Sql) {
+  return db.$queryRaw<ChunkRow[]>(Prisma.sql`
+    WITH q AS (SELECT ${question}::text AS text, ${tokenArr}::text[] AS toks, plainto_tsquery('english', ${question}) AS tsq)
+    SELECT ch.id, ch.doc_id, ch.chunk_idx, ch.heading_path, ch.anchor, ch.text, ch.source_hash, d.code, d.title AS doc_title, d.url, d.indexed_at,
+           word_similarity(q.text, ch.heading_path) AS sim_head,
+           word_similarity(q.text, left(ch.text, 600)) AS sim_text,
+           ts_rank(ch.tsv, q.tsq)::float AS rank,
+           (SELECT count(*) FROM unnest(q.toks) t WHERE (ch.heading_path || ' ' || ch.text) ILIKE '%' || t || '%')::float AS hit
+    FROM official_doc_chunks ch JOIN official_docs d ON d.id = ch.doc_id, q
+    WHERE d.watch = true ${where}
+    ${tail}`);
+}
+
+/** 순수 함수: 청크 행 → Candidate(kind official, 등급 D). 본문 전체는 bodyMd(생성 재료), 화면에는 excerpt만 (RV-40·Q128). */
+export function officialCandidate(r: ChunkRow, tokenCount: number): Candidate {
+  const tokenRatio = tokenCount ? Math.min(1, Number(r.hit) / tokenCount) : 0;
+  const simTitle = Number(r.sim_head) || 0, simText = Number(r.sim_text) || 0, rank = Math.min(1, Number(r.rank) || 0);
+  return {
+    kind: "official",
+    contentId: r.id,
+    title: r.heading_path,
+    bodyMd: r.text,
+    category: null,
+    validFrom: null,
+    sourceRefs: [{ assetId: "", pageNo: r.chunk_idx, filename: r.doc_title }],
+    officialRefs: r.code ? [r.code] : [],
+    appliesTo: [],
+    verifiedAt: r.indexed_at ? r.indexed_at.toISOString().slice(0, 10) : null,
+    tier: "D",
+    fresh: "unknown",
+    reconfirmPending: false,
+    simTitle,
+    tokenRatio,
+    recency: 0,
+    score: OW.head * simTitle + OW.tokens * tokenRatio + OW.rank * rank + OW.text * simText,
+    url: r.anchor ? `${r.url}#${r.anchor}` : r.url,
+    docCode: r.code,
+    headingPath: r.heading_path,
+    excerpt: excerptOf(r.text),
+    sourceHash: r.source_hash,
+  };
+}
+
+/** 공식 문서 청크 검색(어휘·전문검색, 임베딩은 2단계). 점수 0인 행은 돌려주지 않는다. */
+export async function retrieveOfficial(question: string, limit = 8): Promise<Candidate[]> {
+  const tokenArr = tokensFor(question);
+  const rows = await selectChunks(question, tokenArr, Prisma.sql`AND (ch.tsv @@ q.tsq OR word_similarity(q.text, ch.heading_path) > 0.2 OR EXISTS (SELECT 1 FROM unnest(q.toks) t WHERE ch.heading_path ILIKE '%' || t || '%'))`, Prisma.sql`LIMIT ${limit * 4}`);
+  return rows.map((r) => officialCandidate(r, tokenArr.length)).filter((c) => c.score > 0).sort((a, b) => b.score - a.score).slice(0, limit);
+}
+
+/** 수화: 엔진이 돌려준 청크 id를 다시 읽는다(분류 C라 모두 읽을 수 있지만, 지워진 id·감시 해제 문서는 빠진다). 엔진이 준 순서를 지킨다. */
+export async function retrieveOfficialByIds(question: string, ids: string[]): Promise<Candidate[]> {
+  if (!ids.length) return [];
+  const tokenArr = tokensFor(question);
+  const rows = await selectChunks(question, tokenArr, Prisma.sql`AND ch.id = ANY(${ids}::uuid[])`, Prisma.empty);
+  const byId = new Map(rows.map((r) => [r.id, officialCandidate(r, tokenArr.length)]));
+  return ids.map((id) => byId.get(id)).filter((c): c is Candidate => !!c);
 }

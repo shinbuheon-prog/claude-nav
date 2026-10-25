@@ -12,7 +12,7 @@ import type { MessageKey } from "@/lib/i18n/ko";
 
 /** 고객 화면의 클라이언트 조각들 (S3). 문자열은 전부 i18n 사전에서 온다. */
 
-const TIER_KEY: Record<string, MessageKey> = { A: "result.tier.A", B: "result.tier.B", C: "result.tier.C" };
+const TIER_KEY: Record<string, MessageKey> = { A: "result.tier.A", B: "result.tier.B", C: "result.tier.C", D: "result.tier.D" };
 const STAGE_KEY: Record<string, MessageKey> = { cached: "result.stage.cached", faq_direct: "result.stage.faq_direct", generated: "result.stage.generated", unanswerable: "result.stage.unanswerable", error: "result.stage.error" };
 
 export function AskScreen({ locale, quick, plan, planLabel }: { locale: Locale; quick: string[]; plan: string | null; planLabel: string | null }) {
@@ -100,13 +100,20 @@ export function AnswerCard({ locale, r }: { locale: Locale; r: NonNullable<AskSt
             <div className="mb-1 font-medium">{t("result.sources")}</div>
             {r.citations.map((c) => (
               <div key={c.n} className="py-0.5">
-                [{c.n}] {c.title}{" "}
+                [{c.n}] {c.kind === "official" ? `${c.filename ?? ""} › ${c.headingPath ?? c.title}` : c.title}{" "}
                 {c.tier && <Badge variant="outline" className="mr-1">{c.tier}</Badge>}
-                <span className="text-muted-foreground">
-                  · {t("result.source.meta", { validFrom: c.validFrom ?? "—" })}
-                  {c.verifiedAt ? ` · ${t("result.source.verified", { verifiedAt: c.verifiedAt })}` : ""}
-                  {c.reconfirmPending ? ` · ${t("result.source.reconfirm")}` : ""}
-                </span>
+                {c.kind === "official" ? (
+                  <div className="ml-4 text-muted-foreground">
+                    <span className="italic">{t("result.source.excerpt")}</span>{c.url && <a className="ml-2 underline" href={c.url} target="_blank" rel="noreferrer">{t("result.source.open")}</a>}
+                    {c.excerpt && <p className="mt-0.5 whitespace-pre-wrap border-l pl-2">{c.excerpt}</p>}
+                  </div>
+                ) : (
+                  <span className="text-muted-foreground">
+                    · {t("result.source.meta", { validFrom: c.validFrom ?? "—" })}
+                    {c.verifiedAt ? ` · ${t("result.source.verified", { verifiedAt: c.verifiedAt })}` : ""}
+                    {c.reconfirmPending ? ` · ${t("result.source.reconfirm")}` : ""}
+                  </span>
+                )}
                 {c.officialRefs.length > 0 && (
                   <div className="ml-4 text-muted-foreground">
                     {t("result.source.official")}: {c.officialRefs.map((o) => <a key={o.code} className="mr-2 underline" href={o.url} target="_blank" rel="noreferrer">{o.title}</a>)}

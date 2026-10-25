@@ -28,7 +28,7 @@ async function AppFaqImpl({ searchParams }: { searchParams: Promise<{ q?: string
       }));
   const pending = await pendingByContent(rows.map((r) => r.id));
   const official = new Map((await db.officialDoc.findMany({ where: { code: { in: [...new Set(rows.flatMap((r) => r.official_refs))] } }, select: { code: true, title: true, url: true } })).map((d) => [d.code!, d]));
-  const tierKey = { A: "result.tier.A", B: "result.tier.B", C: "result.tier.C" } as const;
+  const tierKey = { A: "result.tier.A", B: "result.tier.B", C: "result.tier.C", D: "result.tier.D" } as const;
   return (
     <div className="space-y-4">
       <div>

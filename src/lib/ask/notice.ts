@@ -13,7 +13,7 @@ export type NoticeCite = {
   reconfirmPending?: boolean;
 };
 
-export function composeNotice(cites: NoticeCite[], plan: string | null): { notice: string; tier: Tier | null; onlyC: boolean } {
+export function composeNotice(cites: NoticeCite[], plan: string | null): { notice: string; tier: Tier | null; onlyC: boolean; onlyD: boolean } {
   const notes: string[] = [];
   const v = validityNotice(cites.map((c) => ({ validFrom: c.validFrom, verifiedAt: c.verifiedAt ?? null })));
   if (v) notes.push(v);
@@ -25,5 +25,7 @@ export function composeNotice(cites: NoticeCite[], plan: string | null): { notic
   }
   const t = answerTier(cites.map((c) => c.tier).filter((x): x is Tier => !!x));
   if (t.onlyC) notes.push("담당자 검수 전 답변입니다(운영자가 작성한 FAQ만 근거로 했습니다).");
-  return { notice: notes.join(" "), tier: t.tier, onlyC: t.onlyC };
+  if (t.onlyD) notes.push("공식 문서 발췌만 근거로 한 답변입니다(당사 검수 전). 출처 링크의 원문을 확인하세요.");
+  else if (cites.some((c) => c.tier === "D")) notes.push("일부 근거는 공식 문서 발췌(당사 검수 전)입니다.");
+  return { notice: notes.join(" "), tier: t.tier, onlyC: t.onlyC, onlyD: t.onlyD };
 }

@@ -3,7 +3,7 @@ import { AiLimitError } from "../ai/types";
 import { humanizeAiError } from "../ai/errors";
 import { log } from "../log";
 import { cacheKey } from "./normalize";
-import { retrieveByIds, type Candidate } from "./retrieve";
+import { retrieveByIds, retrieveOfficialByIds, type Candidate } from "./retrieve";
 import { renderAnswer } from "./answer";
 import { composeNotice } from "./notice";
 import { pickDirect, type FreshStage, type Tier } from "../trust";
@@ -22,6 +22,12 @@ export type Citation = {
   fresh?: FreshStage;
   verifiedAt?: string | null;
   reconfirmPending?: boolean;
+  /** ADR-014 ③: official = 공식 문서 청크. url(#앵커)·발췌(최대 OFFICIAL_EXCERPT_CHARS)·헤딩 경로·문서 코드만 노출(전체 본문 없음, Q128) */
+  kind?: "gold" | "official";
+  url?: string;
+  excerpt?: string;
+  headingPath?: string;
+  docCode?: string | null;
 };
 export type AskResult = {
   inquiryId: string;
@@ -33,7 +39,7 @@ export type AskResult = {
   /** 인용 출처 중 가장 낮은 등급 (RV-48). 인용이 없으면 null */
   tier: Tier | null;
   citations: Citation[];
-  candidates: Pick<Candidate, "contentId" | "title" | "score" | "simTitle" | "tokenRatio" | "recency">[];
+  candidates: (Pick<Candidate, "contentId" | "title" | "score" | "simTitle" | "tokenRatio" | "recency"> & { kind?: "official" })[];
   tokensIn: number;
   tokensOut: number;
   usd: number;
@@ -44,6 +50,8 @@ const DIRECT_THRESHOLD = Number(process.env.ASK_DIRECT_THRESHOLD ?? 0.6);
 const CONTEXT_N = Number(process.env.ASK_CONTEXT_N ?? 8);
 const CACHE_HOURS = Number(process.env.ASK_CACHE_HOURS ?? 24);
 const SEARCH_N = Number(process.env.ASK_SEARCH_N ?? 20);
+/** Q124: 생성 컨텍스트 = Gold 최대 CONTEXT_N + 공식 청크 최대 OFFICIAL_CONTEXT_N, Gold 우선 */
+const OFFICIAL_CONTEXT_N = Number(process.env.OFFICIAL_CONTEXT_N ?? 4);
 const UNANSWERABLE_TEXT = "확인이 필요합니다. 담당자에게 전달했습니다.";
 
 async function officialFor(codes: string[]) {
@@ -68,6 +76,7 @@ async function toCitations(cands: Candidate[]): Promise<Citation[]> {
       verifiedAt: c.verifiedAt,
       reconfirmPending: c.reconfirmPending,
       officialRefs: await officialFor(c.officialRefs),
+      ...(c.kind === "official" ? { kind: "official" as const, url: c.url, excerpt: c.excerpt, headingPath: c.headingPath, docCode: c.docCode ?? null } : {}),
     });
   }
   return out;
@@ -79,8 +88,17 @@ async function toCitations(cands: Candidate[]): Promise<Citation[]> {
  */
 async function cacheIsStale(cit: Citation[]): Promise<boolean> {
   if (!cit.length) return false;
-  const pending = await pendingByContent(cit.map((c) => c.contentId));
-  return cit.some((c) => pending.has(c.contentId) !== !!c.reconfirmPending);
+  const gold = cit.filter((c) => c.kind !== "official"), official = cit.filter((c) => c.kind === "official");
+  if (gold.length) {
+    const pending = await pendingByContent(gold.map((c) => c.contentId));
+    if (gold.some((c) => pending.has(c.contentId) !== !!c.reconfirmPending)) return true;
+  }
+  // Q127: 공식 문서가 바뀌면 청크가 새로 만들어져 옛 id가 사라진다 → 그 답의 캐시는 쓰지 않는다
+  if (official.length) {
+    const alive = await db.officialDocChunk.count({ where: { id: { in: official.map((c) => c.contentId) } } });
+    if (alive < official.length) return true;
+  }
+  return false;
 }
 
 /** 안내 문구·전체 등급을 붙여 결과 객체를 만든다. */
@@ -126,23 +144,26 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
   }
   const ectx: EngineContext = { tenantId: ctx.tenantId, plan, limit: SEARCH_N };
 
-  // ① 엔진 검색 → 수화(현재 RLS 컨텍스트로 다시 읽기, Q109). 보이지 않는 id는 버린다
+  // ① 엔진 검색 → 수화(현재 RLS 컨텍스트로 다시 읽기, Q109). 보이지 않는 id는 버린다. kind별로 읽는다(Q123): gold = contents, official = 공식 문서 청크
   let cands: Candidate[];
   let droppedHits = 0;
   try {
     const hits = await engine.search(question, ectx);
-    cands = await retrieveByIds(question, hits.map((h) => h.contentId), plan);
+    const goldIds = hits.filter((h) => (h.kind ?? "gold") === "gold").map((h) => h.contentId);
+    const officialIds = hits.filter((h) => h.kind === "official").map((h) => h.contentId);
+    const [gold, official] = await Promise.all([retrieveByIds(question, goldIds, plan), retrieveOfficialByIds(question, officialIds)]);
+    cands = [...gold, ...official]; // Gold 우선 (Q124)
     droppedHits = hits.length - cands.length;
   } catch (e) {
     return await errored(question, key, engineName, [], e);
   }
-  const candidateLog = cands.map((c) => ({ contentId: c.contentId, title: c.title, score: round(c.score), simTitle: round(c.simTitle), tokenRatio: round(c.tokenRatio), recency: round(c.recency) }));
+  const candidateLog = cands.map((c) => ({ contentId: c.contentId, title: c.title, score: round(c.score), simTitle: round(c.simTitle), tokenRatio: round(c.tokenRatio), recency: round(c.recency), ...(c.kind === "official" ? { kind: "official" as const } : {}) }));
   // 수화에서 빠진 id 수는 어느 결과에도 사유로 남긴다(STORM 되매핑 검증의 첫 안전망, Q109)
   const dropNote = droppedHits > 0 ? `dropped_hits:${droppedHits}` : undefined;
   const withDrop = (reason?: string) => (dropNote ? (reason ? `${reason} (${dropNote})` : dropNote) : reason);
 
   // ② 직반환: 제목이 충분히 비슷한 후보가 있으면 등급·시효·플랜 규칙으로 답을 하나 고른다 (RV-47·48)
-  const contenders = cands.filter((c) => c.simTitle >= DIRECT_THRESHOLD);
+  const contenders = cands.filter((c) => c.kind !== "official" && c.simTitle >= DIRECT_THRESHOLD); // 직반환은 Gold만 (Q123·Q125)
   const decision = pickDirect(contenders.map((c) => ({ contentId: c.contentId, body: c.bodyMd, tier: c.tier, validFrom: c.validFrom, appliesTo: c.appliesTo })), plan);
   if (decision.kind === "conflict") {
     // 같은 등급·같은 시효인데 답이 다르면 어느 쪽도 고르지 않고 미해결 큐로 보낸다
@@ -157,7 +178,7 @@ export async function ask(question: string, opts: { plan?: string | null } = {})
   }
 
   // ③ 생성 (후보가 없거나 엔진의 생성 경로가 준비되지 않았으면 바로 미해결)
-  const context = cands.slice(0, CONTEXT_N);
+  const context = [...cands.filter((c) => c.kind !== "official").slice(0, CONTEXT_N), ...cands.filter((c) => c.kind === "official").slice(0, OFFICIAL_CONTEXT_N)];
   if (context.length === 0) return await unanswerable(question, key, engineName, candidateLog, withDrop("no_candidates"));
   const ready = engine.ready();
   if (!ready.ok) return await unanswerable(question, key, engineName, candidateLog, withDrop(ready.reason ?? "engine_not_ready"));

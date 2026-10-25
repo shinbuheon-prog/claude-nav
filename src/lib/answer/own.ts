@@ -1,6 +1,6 @@
 import { aiAvailable } from "../ai/provider";
 import { generate as generateWithAi, validateCitations } from "../ask/answer";
-import { retrieve, type Candidate } from "../ask/retrieve";
+import { retrieve, retrieveOfficial, type Candidate } from "../ask/retrieve";
 import type { AnswerEngine, EngineContext, Generated, Hit } from "./types";
 
 /**
@@ -9,12 +9,16 @@ import type { AnswerEngine, EngineContext, Generated, Hit } from "./types";
  *  - generate: Sonnet 1회 호출(callStructured → 한도·계량) → 번호 검증(validateCitations) → 번호를 content id로 바꾼다.
  *  - sync/purge: Gold가 곧 자기 DB라 할 일이 없다.
  */
+const OFFICIAL_SEARCH_N = Number(process.env.OFFICIAL_SEARCH_N ?? 8);
+
 export const ownEngine: AnswerEngine = {
   name: "own",
   ready: () => (aiAvailable() ? { ok: true } : { ok: false, reason: "no_api_key" }),
   async search(question, ctx: EngineContext): Promise<Hit[]> {
-    const cands = await retrieve(question, ctx.limit, ctx.plan);
-    return cands.map((c) => ({ contentId: c.contentId, score: c.score, signals: { simTitle: c.simTitle, tokenRatio: c.tokenRatio, recency: c.recency } }));
+    // Gold 후보 + 공식 문서 청크 후보(ADR-014 ③). 직반환·컨텍스트 배분은 공통 층이 kind로 가른다
+    const [gold, official] = await Promise.all([retrieve(question, ctx.limit, ctx.plan), retrieveOfficial(question, OFFICIAL_SEARCH_N)]);
+    const hit = (c: Candidate): Hit => ({ contentId: c.contentId, score: c.score, kind: c.kind ?? "gold", signals: { simTitle: c.simTitle, tokenRatio: c.tokenRatio, recency: c.recency } });
+    return [...gold.map(hit), ...official.map(hit)];
   },
   async generate(question, candidates: Candidate[]): Promise<Generated> {
     const g = await generateWithAi(question, candidates);
