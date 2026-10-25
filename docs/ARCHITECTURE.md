@@ -122,6 +122,7 @@
 - **사이오닉 PoC에서 가져온 패턴(Q100)**: 답변 기준 3단계 안내 패널, "확정 FAQ에서 바로 시작" 질문 칩, 상단 지표 3개(확정 FAQ·확인 대기·AI 작업/상한), "검수 대기 자료는 검색하지 않습니다" 표기. 코드는 가져오지 않았다.
 
 ## 6. AI 호출 (ADR-003·010)
+- **고객의 Claude 구매 경로와 별개**(2026-10-25): 타겟 고객 대부분은 AWS Marketplace에서 Claude Enterprise를 구독한다. 그 시트·토큰은 고객의 것이고, 네비게이터가 답변 생성·분해에 쓰는 AI는 당사 계정의 Bedrock(운영)·Anthropic(내부)이다. 사용량 대시보드는 고객 조직의 Analytics API를 읽을 뿐 고객의 모델 호출을 대신하지 않는다.
 - **제공자 인터페이스(`src/lib/ai/types.ts`)**: `AiProvider { name; available(); modelFor(tier); structured(req) }`. `structured`는 시스템·사용자 프롬프트와 도구 정의(출력 스키마 강제)를 받아 도구 입력과 토큰 수를 돌려준다. 분해·답변은 이 한 가지 호출 위에 서 있어서 임베딩 등 새 용도는 같은 방식으로 더한다. 어댑터: `providers/anthropic.ts`(내부 v0·평가 전용), `providers/bedrock.ts`(Converse API, 미검증 — DN-4), `providers/fake.ts`(시험·계약 기준 구현).
 - **선택(`provider.ts`)**: `AI_PROVIDER`. 개발은 비우면 anthropic, 운영은 지정 필수·anthropic은 `AI_ALLOW_DIRECT_ANTHROPIC=1`일 때만·fake 거부. 모델 ID는 코드가 아니라 어댑터의 환경 변수(`MODEL_*`·`BEDROCK_MODEL_*`)에서만 온다.
 - **폴백 없음**: 호출이 실패해도 다른 제공자로 넘어가지 않는다. 한도 도달(`AiLimitError`)·설정 없음(`AiUnavailableError`)·장애 모두 답변 경로에서는 FAQ 직반환과 "확인 필요"(미해결 큐)로 끝난다. 작업(분해)에서는 재시도 불가 오류로 `failed`.
